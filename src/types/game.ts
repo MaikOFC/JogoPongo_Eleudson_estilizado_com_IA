@@ -27,6 +27,8 @@ export type PowerUpType =
   | 'TURBO_BALL'
   | 'GUARDIAN_PET';
 
+export type Local2PInput = 'KEYBOARD' | 'GAMEPAD';
+
 export interface GameConfig {
   mode: GameMode;
   difficulty: Difficulty;
@@ -35,6 +37,8 @@ export interface GameConfig {
   powerUpsEnabled: boolean;
   mouseControlP1: boolean;
   soundEnabled: boolean;
+  soundVolume: number; // 0 to 1
+  local2PInput: Local2PInput;
   gamepadMode: GamepadMode;
 }
 

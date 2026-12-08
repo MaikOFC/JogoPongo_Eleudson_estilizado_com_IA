@@ -1,29 +1,32 @@
-import { Trash2 } from 'lucide-react';
+import { ArrowLeft, Trash2 } from 'lucide-react';
 import { SavedMatchRecord } from '../types/game';
 
 interface RulesViewProps {
-  onPlayNow: () => void;
+  onBack: () => void;
 }
 
-export function RulesView({ onPlayNow }: RulesViewProps) {
+export function RulesView({ onBack }: RulesViewProps) {
   return (
-    <section className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-800 pb-6">
-        <div>
-          <h1 className="font-display text-3xl font-bold text-slate-100 sm:text-4xl">
-            Regras, Controles e Poderes
-          </h1>
-          <p className="mt-2 text-sm text-slate-400">
-            Suporte a controles físicos (Xbox/genéricos), salas online P2P e novos modificadores táticos.
-          </p>
+    <section className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-5">
+        <div className="flex items-center gap-4">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 hover:border-slate-500"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            <span>Voltar</span>
+          </button>
+          <div>
+            <h1 className="font-display text-3xl font-bold text-slate-100">
+              Regras, Controles e Poderes
+            </h1>
+            <p className="text-xs text-slate-400">
+              Guia rápido de comandos, controles físicos, salas online e modificadores
+            </p>
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={onPlayNow}
-          className="rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-400 whitespace-nowrap"
-        >
-          Ir para a Quadra
-        </button>
       </div>
 
       <div className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-2">
@@ -45,13 +48,13 @@ export function RulesView({ onPlayNow }: RulesViewProps) {
               </span>
             </div>
             <div className="flex items-center justify-between gap-3 border-b border-slate-800/80 pb-2.5">
-              <span className="font-semibold text-cyan-300">1 Controle Dividido (2P)</span>
+              <span className="font-semibold text-cyan-300">Controle Dividido (1 pad)</span>
               <span className="font-mono-tabular text-xs text-slate-300">
-                Esq (Stick/D-Pad + LB/LT) · Dir (Stick/Y·A + RB/RT)
+                Esq (Stick/D-Pad + LB) · Dir (Stick/Y·A + RB)
               </span>
             </div>
             <div className="flex items-center justify-between gap-3">
-              <span className="font-semibold text-emerald-300">2 Controles Locais</span>
+              <span className="font-semibold text-emerald-300">Controles Separados (2 pads)</span>
               <span className="font-mono-tabular text-xs text-slate-300">
                 Controle 1 → J1 · Controle 2 → J2 (A/X/LB/RB)
               </span>
@@ -100,13 +103,12 @@ export function RulesView({ onPlayNow }: RulesViewProps) {
 
       <div className="mt-6 rounded-xl border border-slate-800 bg-[#111A2E] p-6">
         <h2 className="font-display text-xl font-bold text-slate-100">
-          Multiplayer Online P2P (Compatível com Vercel)
+          Multiplayer Online P2P
         </h2>
         <p className="mt-2 text-sm leading-relaxed text-slate-300">
-          No modo <strong>Online (Sala P2P)</strong>, o criador gera um código único (ex.:{' '}
-          <span className="font-mono-tabular text-cyan-300">PONGO-4829</span>) e atua como anfitrião
-          via WebRTC direto no navegador. O convidado digita o código para conectar sem depender de
-          servidor WebSocket dedicado, ideal para deploy estático na Vercel.
+          No menu <strong>Iniciar → Online</strong>, o anfitrião cria uma sala e recebe um código
+          (ex.: <span className="font-mono-tabular text-cyan-300">PONGO-4829</span>). O oponente
+          usa <strong>Entrar na Sala</strong> com esse código para conectar diretamente via WebRTC.
         </p>
       </div>
     </section>
@@ -116,9 +118,14 @@ export function RulesView({ onPlayNow }: RulesViewProps) {
 interface HistoryViewProps {
   records: SavedMatchRecord[];
   onClearHistory: () => void;
+  onBack: () => void;
 }
 
-export function HistoryView({ records, onClearHistory }: HistoryViewProps) {
+export function HistoryView({
+  records,
+  onClearHistory,
+  onBack,
+}: HistoryViewProps) {
   const bestRallyOverall = records.reduce((max, r) => Math.max(max, r.bestRally), 0);
   const topSpeedOverall = records.reduce((max, r) => Math.max(max, r.maxSpeedKmh), 0);
   const p1Wins = records.filter((r) => r.mode !== 'SURVIVAL' && r.score1 > r.score2).length;
@@ -133,15 +140,25 @@ export function HistoryView({ records, onClearHistory }: HistoryViewProps) {
           : 'Sobrevivência';
 
   return (
-    <section className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-800 pb-6">
-        <div>
-          <h1 className="font-display text-3xl font-bold text-slate-100 sm:text-4xl">
-            Histórico e Recordes Locais
-          </h1>
-          <p className="mt-2 text-sm text-slate-400">
-            Estatísticas salvas automaticamente neste navegador ao término de cada partida.
-          </p>
+    <section className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-5">
+        <div className="flex items-center gap-4">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 hover:border-slate-500"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            <span>Voltar</span>
+          </button>
+          <div>
+            <h1 className="font-display text-3xl font-bold text-slate-100">
+              Histórico e Recordes
+            </h1>
+            <p className="text-xs text-slate-400">
+              Estatísticas salvas automaticamente neste navegador
+            </p>
+          </div>
         </div>
 
         {records.length > 0 && (
@@ -186,7 +203,7 @@ export function HistoryView({ records, onClearHistory }: HistoryViewProps) {
             Nenhuma partida concluída ainda.
           </p>
           <p className="mt-1 text-xs text-slate-400">
-            Jogue uma partida completa na Arena para registrar seu placar e recordes de velocidade.
+            Jogue uma partida completa para registrar seu placar e recordes de velocidade.
           </p>
         </div>
       ) : (
@@ -234,10 +251,11 @@ export function HistoryView({ records, onClearHistory }: HistoryViewProps) {
 }
 
 interface SourceCodeViewProps {
+  onBack: () => void;
   onSwitchToTui: () => void;
 }
 
-export function SourceCodeView({ onSwitchToTui }: SourceCodeViewProps) {
+export function SourceCodeView({ onBack, onSwitchToTui }: SourceCodeViewProps) {
   const comparisons = [
     {
       original: 'Terminal ncursesw (24×80, usleep 50ms)',
@@ -249,7 +267,7 @@ export function SourceCodeView({ onSwitchToTui }: SourceCodeViewProps) {
     },
     {
       original: '2 jogadores apenas no mesmo teclado',
-      rebuilt: 'Online P2P (WebRTC na Vercel) + 1 Controle Dividido ou 2 Controles Xbox',
+      rebuilt: 'Online P2P (WebRTC na Vercel) + Controle Dividido ou Separado',
     },
     {
       original: 'Paleta bibtela.h (Ciano, Amarelo, Vermelho, Azul, Verde, Magenta)',
@@ -262,17 +280,25 @@ export function SourceCodeView({ onSwitchToTui }: SourceCodeViewProps) {
   ];
 
   return (
-    <section className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-800 pb-6">
-        <div>
-          <h1 className="font-display text-3xl font-bold text-slate-100 sm:text-4xl">
-            Do Repositório C99 para a Arena Web
-          </h1>
-          <p className="mt-2 text-sm text-slate-400">
-            Mapeamento direto dos arquivos originais <span className="font-mono-tabular text-slate-300">main.c</span>,{' '}
-            <span className="font-mono-tabular text-slate-300">bibtela.h</span> e{' '}
-            <span className="font-mono-tabular text-slate-300">bibtela.c</span> de MaikOFC/Jogo-Pongo_ELEUDSON.
-          </p>
+    <section className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-5">
+        <div className="flex items-center gap-4">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 hover:border-slate-500"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            <span>Voltar</span>
+          </button>
+          <div>
+            <h1 className="font-display text-3xl font-bold text-slate-100">
+              Do Repositório C99 para a Arena Web
+            </h1>
+            <p className="text-xs text-slate-400">
+              Mapeamento de main.c, bibtela.h e bibtela.c (MaikOFC/Jogo-Pongo_ELEUDSON)
+            </p>
+          </div>
         </div>
 
         <button

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   ChevronDown,
   ChevronUp,
   Gamepad2,
@@ -164,7 +165,8 @@ export function GameCanvasView({
 
   useEffect(() => {
     soundFX.setEnabled(config.soundEnabled);
-  }, [config.soundEnabled]);
+    soundFX.setVolume(config.soundVolume);
+  }, [config.soundEnabled, config.soundVolume]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -582,6 +584,15 @@ export function GameCanvasView({
               )}
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={handleExitClick}
+            className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-medium text-slate-300 transition-colors hover:border-slate-500 hover:text-slate-100 whitespace-nowrap"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Menu</span>
+          </button>
         </div>
       </div>
 

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameCanvasView } from './components/GameCanvasView';
-import { GameHeader } from './components/GameHeader';
 import {
   HistoryView,
   RulesView,
@@ -10,6 +9,7 @@ import { TitleMenu } from './components/TitleMenu';
 import {
   ActiveTab,
   GameConfig,
+  GameMode,
   GameState,
   MatchStats,
   OnlinePacket,
@@ -31,6 +31,8 @@ const DEFAULT_CONFIG: GameConfig = {
   powerUpsEnabled: true,
   mouseControlP1: true,
   soundEnabled: true,
+  soundVolume: 0.7,
+  local2PInput: 'KEYBOARD',
   gamepadMode: 'AUTO',
 };
 
@@ -62,7 +64,6 @@ export default function App() {
   const [history, setHistory] = useState<SavedMatchRecord[]>(loadSavedHistory);
   const [matchKey, setMatchKey] = useState(1);
 
-  // Online P2P state
   const [onlineStatus, setOnlineStatus] = useState<OnlineStatus>('IDLE');
   const [onlineMessage, setOnlineMessage] = useState('');
   const [onlineRoomCode, setOnlineRoomCode] = useState('');
@@ -110,73 +111,76 @@ export default function App() {
     setOnlineLatencyMs(null);
   }, []);
 
-  const initOnlineSession = useCallback((role: OnlineRole) => {
-    sessionRef.current?.destroy();
-    setOnlineRole(role);
-    setOnlineLatencyMs(null);
+  const initOnlineSession = useCallback(
+    (role: OnlineRole) => {
+      sessionRef.current?.destroy();
+      setOnlineRole(role);
+      setOnlineLatencyMs(null);
 
-    const session = new OnlinePeerSession({
-      onStatusChange: (status, msg) => {
-        setOnlineStatus(status);
-        if (msg) setOnlineMessage(msg);
+      const session = new OnlinePeerSession({
+        onStatusChange: (status, msg) => {
+          setOnlineStatus(status);
+          if (msg) setOnlineMessage(msg);
 
-        if (status === 'CONNECTED' && role === 'HOST') {
-          const cfg = configRef.current;
-          session.send({
-            type: 'CONFIG_SYNC',
-            config: {
-              pointsToWin: cfg.pointsToWin,
-              powerUpsEnabled: cfg.powerUpsEnabled,
-              theme: cfg.theme,
-            },
-          });
-          session.send({ type: 'CONTROL', action: 'START' });
-          setActiveTab('ARENA');
-          setMatchKey((k) => k + 1);
-          setGameState('PLAYING');
-        }
-      },
-      onLatencyUpdate: (ms) => setOnlineLatencyMs(ms),
-      onPacket: (packet: OnlinePacket) => {
-        if (packet.type === 'GUEST_INPUT') {
-          remoteGuestInputRef.current.up = packet.up;
-          remoteGuestInputRef.current.down = packet.down;
-          if (packet.smash) {
-            remoteGuestInputRef.current.smash = true;
-          }
-        } else if (packet.type === 'CONFIG_SYNC') {
-          setConfig((prev) => ({
-            ...prev,
-            mode: 'ONLINE_P2P',
-            pointsToWin: packet.config.pointsToWin,
-            powerUpsEnabled: packet.config.powerUpsEnabled,
-            theme: packet.config.theme,
-          }));
-        } else if (packet.type === 'SNAPSHOT') {
-          pendingSnapshotRef.current = {
-            snapshot: packet.snapshot,
-            gameState: packet.gameState,
-          };
-        } else if (packet.type === 'CONTROL') {
-          if (packet.action === 'START' || packet.action === 'RESTART') {
+          if (status === 'CONNECTED' && role === 'HOST') {
+            const cfg = configRef.current;
+            session.send({
+              type: 'CONFIG_SYNC',
+              config: {
+                pointsToWin: cfg.pointsToWin,
+                powerUpsEnabled: cfg.powerUpsEnabled,
+                theme: cfg.theme,
+              },
+            });
+            session.send({ type: 'CONTROL', action: 'START' });
             setActiveTab('ARENA');
             setMatchKey((k) => k + 1);
             setGameState('PLAYING');
-          } else if (packet.action === 'PAUSE') {
-            setGameState('PAUSED');
-          } else if (packet.action === 'RESUME') {
-            setGameState('PLAYING');
-          } else if (packet.action === 'EXIT') {
-            destroyOnlineSession();
-            setGameState('TITLE_MENU');
           }
-        }
-      },
-    });
+        },
+        onLatencyUpdate: (ms) => setOnlineLatencyMs(ms),
+        onPacket: (packet: OnlinePacket) => {
+          if (packet.type === 'GUEST_INPUT') {
+            remoteGuestInputRef.current.up = packet.up;
+            remoteGuestInputRef.current.down = packet.down;
+            if (packet.smash) {
+              remoteGuestInputRef.current.smash = true;
+            }
+          } else if (packet.type === 'CONFIG_SYNC') {
+            setConfig((prev) => ({
+              ...prev,
+              mode: 'ONLINE_P2P',
+              pointsToWin: packet.config.pointsToWin,
+              powerUpsEnabled: packet.config.powerUpsEnabled,
+              theme: packet.config.theme,
+            }));
+          } else if (packet.type === 'SNAPSHOT') {
+            pendingSnapshotRef.current = {
+              snapshot: packet.snapshot,
+              gameState: packet.gameState,
+            };
+          } else if (packet.type === 'CONTROL') {
+            if (packet.action === 'START' || packet.action === 'RESTART') {
+              setActiveTab('ARENA');
+              setMatchKey((k) => k + 1);
+              setGameState('PLAYING');
+            } else if (packet.action === 'PAUSE') {
+              setGameState('PAUSED');
+            } else if (packet.action === 'RESUME') {
+              setGameState('PLAYING');
+            } else if (packet.action === 'EXIT') {
+              destroyOnlineSession();
+              setGameState('TITLE_MENU');
+            }
+          }
+        },
+      });
 
-    sessionRef.current = session;
-    return session;
-  }, [destroyOnlineSession]);
+      sessionRef.current = session;
+      return session;
+    },
+    [destroyOnlineSession]
+  );
 
   const handleCreateOnlineRoom = useCallback(() => {
     const session = initOnlineSession('HOST');
@@ -193,43 +197,29 @@ export default function App() {
     [initOnlineSession]
   );
 
-  const handleStartGame = useCallback(() => {
-    if (configRef.current.mode === 'ONLINE_P2P') {
-      if (onlineStatus !== 'CONNECTED') {
+  const handleStartGame = useCallback(
+    (overrideMode?: GameMode) => {
+      if (overrideMode) {
+        setConfig((prev) => ({ ...prev, mode: overrideMode }));
+      }
+      const targetMode = overrideMode ?? configRef.current.mode;
+      if (targetMode === 'ONLINE_P2P' && onlineStatus !== 'CONNECTED') {
         setActiveTab('ARENA');
         setGameState('TITLE_MENU');
         return;
       }
-    }
-    setActiveTab('ARENA');
-    setMatchKey((k) => k + 1);
-    setGameState('PLAYING');
-  }, [onlineStatus]);
-
-  const handleQuickStart = useCallback(() => {
-    if (activeTab !== 'ARENA') {
       setActiveTab('ARENA');
-      return;
-    }
-    if (configRef.current.mode === 'ONLINE_P2P') {
-      if (onlineStatus === 'CONNECTED' && onlineRole === 'HOST') {
-        sessionRef.current?.send({ type: 'CONTROL', action: 'RESTART' });
-        setMatchKey((k) => k + 1);
-        setGameState('PLAYING');
-      } else {
-        destroyOnlineSession();
-        setGameState('TITLE_MENU');
-      }
-      return;
-    }
-    setMatchKey((k) => k + 1);
-    setGameState('PLAYING');
-  }, [activeTab, destroyOnlineSession, onlineRole, onlineStatus]);
+      setMatchKey((k) => k + 1);
+      setGameState('PLAYING');
+    },
+    [onlineStatus]
+  );
 
   const handleExitToMenu = useCallback(() => {
     if (configRef.current.mode === 'ONLINE_P2P') {
       destroyOnlineSession();
     }
+    setActiveTab('ARENA');
     setGameState('TITLE_MENU');
   }, [destroyOnlineSession]);
 
@@ -302,23 +292,14 @@ export default function App() {
   }, []);
 
   const handleSwitchToTui = useCallback(() => {
-    handleUpdateConfig({ theme: 'TUI_CLASSIC' });
+    handleUpdateConfig({ theme: 'TUI_CLASSIC', mode: 'CPU' });
     setActiveTab('ARENA');
-    if (configRef.current.mode !== 'ONLINE_P2P') {
-      setMatchKey((k) => k + 1);
-      setGameState('PLAYING');
-    }
+    setMatchKey((k) => k + 1);
+    setGameState('PLAYING');
   }, [handleUpdateConfig]);
 
   return (
     <div className="flex min-h-screen flex-col bg-[#0B1120] text-slate-100">
-      <GameHeader
-        activeTab={activeTab}
-        gameState={gameState}
-        onSelectTab={setActiveTab}
-        onQuickStart={handleQuickStart}
-      />
-
       <main className="flex-1">
         {activeTab === 'ARENA' && gameState === 'TITLE_MENU' && (
           <TitleMenu
@@ -332,6 +313,7 @@ export default function App() {
             onCreateOnlineRoom={handleCreateOnlineRoom}
             onJoinOnlineRoom={handleJoinOnlineRoom}
             onCancelOnline={destroyOnlineSession}
+            onOpenView={(tab) => setActiveTab(tab)}
           />
         )}
 
@@ -348,7 +330,7 @@ export default function App() {
             pendingSnapshotRef={pendingSnapshotRef}
             onChangeConfig={handleUpdateConfig}
             onSetGameState={setGameState}
-            onRestartMatch={handleStartGame}
+            onRestartMatch={() => handleStartGame()}
             onExitToMenu={handleExitToMenu}
             onMatchComplete={handleMatchComplete}
             onSendSnapshot={handleSendSnapshot}
@@ -357,21 +339,30 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'REGRAS' && <RulesView onPlayNow={handleStartGame} />}
+        {activeTab === 'REGRAS' && (
+          <RulesView onBack={() => setActiveTab('ARENA')} />
+        )}
 
         {activeTab === 'HISTORICO' && (
-          <HistoryView records={history} onClearHistory={handleClearHistory} />
+          <HistoryView
+            records={history}
+            onClearHistory={handleClearHistory}
+            onBack={() => setActiveTab('ARENA')}
+          />
         )}
 
         {activeTab === 'CODIGO' && (
-          <SourceCodeView onSwitchToTui={handleSwitchToTui} />
+          <SourceCodeView
+            onBack={() => setActiveTab('ARENA')}
+            onSwitchToTui={handleSwitchToTui}
+          />
         )}
       </main>
 
-      <footer className="border-t border-slate-800/70 py-4 text-center text-xs text-slate-500">
+      <footer className="border-t border-slate-800/60 py-3.5 text-center text-xs text-slate-500">
         <span>Pongo Arena</span>
         <span aria-hidden="true" className="mx-2">·</span>
-        <span>Reconstrução interativa de MaikOFC/Jogo-Pongo_ELEUDSON</span>
+        <span>Reconstrução de MaikOFC/Jogo-Pongo_ELEUDSON</span>
       </footer>
     </div>
   );

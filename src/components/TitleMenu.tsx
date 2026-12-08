@@ -1,13 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeft,
+  BookOpen,
   Check,
+  Code2,
   Copy,
+  Cpu,
   Gamepad2,
   Globe,
+  History,
+  Keyboard,
   Loader2,
   Monitor,
   Play,
+  Settings,
   Terminal,
+  Users,
+  Volume2,
+  VolumeX,
   XCircle,
 } from 'lucide-react';
 import {
@@ -20,13 +30,23 @@ import { renderWorld } from '../engine/pongRenderer';
 import {
   Difficulty,
   GameConfig,
-  GameMode,
-  GamepadMode,
   OnlineRole,
   OnlineStatus,
-  VisualTheme,
 } from '../types/game';
-import { getConnectedGamepads, resolveEffectiveGamepadMode } from '../utils/gamepad';
+import { getConnectedGamepads } from '../utils/gamepad';
+import { soundFX } from '../utils/sound';
+
+type MenuStep =
+  | 'ROOT'
+  | 'START_TYPE'
+  | 'ONLINE_MENU'
+  | 'ONLINE_CREATE'
+  | 'ONLINE_JOIN'
+  | 'LOCAL_MENU'
+  | 'LOCAL_CPU'
+  | 'LOCAL_2P_INPUT'
+  | 'LOCAL_2P_GAMEPAD'
+  | 'SETTINGS';
 
 interface TitleMenuProps {
   config: GameConfig;
@@ -35,29 +55,17 @@ interface TitleMenuProps {
   onlineRoomCode: string;
   onlineRole: OnlineRole;
   onChangeConfig: (patch: Partial<GameConfig>) => void;
-  onStartGame: () => void;
+  onStartGame: (overrideMode?: GameConfig['mode']) => void;
   onCreateOnlineRoom: () => void;
   onJoinOnlineRoom: (code: string) => void;
   onCancelOnline: () => void;
+  onOpenView: (tab: 'REGRAS' | 'CODIGO' | 'HISTORICO') => void;
 }
-
-const MODE_OPTIONS: Array<{ id: GameMode; label: string; detail: string }> = [
-  { id: 'CPU', label: '1 Jogador vs CPU', detail: 'Duelo tático com 3 níveis' },
-  { id: 'LOCAL_2P', label: '2 Jogadores Locais', detail: 'Teclado ou controle físico' },
-  { id: 'ONLINE_P2P', label: 'Online (Sala P2P)', detail: 'Jogue à distância por código' },
-  { id: 'SURVIVAL', label: 'Sobrevivência', detail: '3 vidas · rali infinito' },
-];
 
 const DIFFICULTY_OPTIONS: Array<{ id: Difficulty; label: string }> = [
   { id: 'CASUAL', label: 'Casual' },
   { id: 'TACTICAL', label: 'Tático' },
   { id: 'UNBEATABLE', label: 'Imbatível' },
-];
-
-const GAMEPAD_MODE_OPTIONS: Array<{ id: GamepadMode; label: string }> = [
-  { id: 'AUTO', label: 'Automático' },
-  { id: 'SPLIT_1P_2P', label: '1 Controle (2P)' },
-  { id: 'DUAL_CONTROLLERS', label: '2 Controles' },
 ];
 
 const POINTS_OPTIONS: Array<5 | 7 | 11> = [5, 7, 11];
@@ -73,15 +81,22 @@ export function TitleMenu({
   onCreateOnlineRoom,
   onJoinOnlineRoom,
   onCancelOnline,
+  onOpenView,
 }: TitleMenuProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const configRef = useRef(config);
   configRef.current = config;
 
+  const [step, setStep] = useState<MenuStep>('ROOT');
   const [joinCodeInput, setJoinCodeInput] = useState('');
-  const [onlineTab, setOnlineTab] = useState<'CREATE' | 'JOIN'>('CREATE');
   const [copied, setCopied] = useState(false);
   const [gamepadCount, setGamepadCount] = useState(0);
+
+  // Sync audio volume & enabled state
+  useEffect(() => {
+    soundFX.setEnabled(config.soundEnabled);
+    soundFX.setVolume(config.soundVolume);
+  }, [config.soundEnabled, config.soundVolume]);
 
   // Detect Xbox / generic controllers dynamically
   useEffect(() => {
@@ -99,7 +114,7 @@ export function TitleMenu({
     };
   }, []);
 
-  // Attract-mode preview canvas
+  // Subtle attract-mode canvas background
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -136,23 +151,6 @@ export function TitleMenu({
     return () => cancelAnimationFrame(rafId);
   }, []);
 
-  const setTheme = (theme: VisualTheme) => onChangeConfig({ theme });
-
-  const effectivePadMode = resolveEffectiveGamepadMode(
-    gamepadCount,
-    config.gamepadMode,
-    config.mode
-  );
-
-  const padSummary =
-    gamepadCount === 0
-      ? 'Nenhum controle detectado (aperte um botão no controle)'
-      : effectivePadMode === 'SPLIT_1P_2P'
-        ? `${gamepadCount} controle · Modo Dividido (Esq: J1 / Dir: J2)`
-        : effectivePadMode === 'DUAL_CONTROLLERS'
-          ? `${gamepadCount} controles · Controle 1 (J1) e Controle 2 (J2)`
-          : `${gamepadCount} controle ativo para Jogador 1`;
-
   const handleCopyCode = async () => {
     if (!onlineRoomCode) return;
     try {
@@ -160,310 +158,774 @@ export function TitleMenu({
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
-      // Clipboard blocked in some browsers
+      // Ignore clipboard errors
     }
   };
 
+  const handleBack = (target: MenuStep) => {
+    if (step === 'ONLINE_CREATE' || step === 'ONLINE_JOIN') {
+      onCancelOnline();
+    }
+    setStep(target);
+  };
+
+  const volumePercent = Math.round(config.soundVolume * 100);
+
   return (
-    <section className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:py-10">
-      <div className="grid grid-cols-1 items-stretch gap-8 lg:grid-cols-12">
-        {/* Left Setup Column */}
-        <div className="flex flex-col justify-between rounded-xl border border-slate-800 bg-[#111A2E] p-6 sm:p-7 lg:col-span-5">
-          <div className="space-y-5">
-            <div>
+    <section className="relative flex min-h-[calc(100vh-53px)] items-center justify-center overflow-hidden px-4 py-10">
+      {/* Subtle Live Court Background */}
+      <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-25">
+        <canvas
+          ref={canvasRef}
+          width={COURT_WIDTH}
+          height={COURT_HEIGHT}
+          className="h-full w-full max-w-6xl object-contain"
+        />
+      </div>
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#0B1120]/70 via-[#0B1120]/60 to-[#0B1120]/90" />
+
+      {/* Centered Clean Menu Card */}
+      <div className="relative z-10 w-full max-w-md rounded-2xl border border-slate-800 bg-[#111A2E]/95 p-7 shadow-2xl backdrop-blur-md sm:p-8">
+        {/* STEP 0: ROOT MENU (4 Main Buttons) */}
+        {step === 'ROOT' && (
+          <div className="space-y-6">
+            <div className="text-center">
               <p className="text-xs font-medium text-slate-400">
-                MaikOFC / Jogo-Pongo_ELEUDSON · Reconstrução Interativa
+                MaikOFC · Jogo-Pongo_ELEUDSON
               </p>
-              <h1 className="font-display mt-2 text-4xl font-bold tracking-tight text-slate-100 text-balance sm:text-5xl">
-                Pongo Arena Online & Local
+              <h1 className="font-display mt-1.5 text-5xl font-bold tracking-tight text-slate-100">
+                Pongo Arena
               </h1>
-              <p className="mt-2.5 text-sm leading-relaxed text-slate-300">
-                Jogue com teclado, mouse ou controles Xbox/genéricos (1 dividido ou 2 controles),
-                desafie amigos online via código de sala e colete o Pet Guardião e Bola Dupla.
-              </p>
             </div>
 
-            {/* Game Mode */}
+            <div className="space-y-3">
+              <button
+                type="button"
+                onClick={() => setStep('START_TYPE')}
+                className="flex w-full items-center justify-center gap-2.5 rounded-xl bg-cyan-500 px-5 py-3.5 text-base font-bold text-slate-950 transition-colors duration-150 hover:bg-cyan-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
+              >
+                <Play className="h-5 w-5 fill-current" />
+                <span>Iniciar</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setStep('SETTINGS')}
+                className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-slate-700/80 bg-slate-900/70 px-5 py-3 text-sm font-semibold text-slate-200 transition-colors duration-150 hover:border-slate-500 hover:bg-slate-800/80"
+              >
+                <Settings className="h-4 w-4 text-slate-400" />
+                <span>Configurações</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onOpenView('CODIGO')}
+                className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-slate-700/80 bg-slate-900/70 px-5 py-3 text-sm font-semibold text-slate-200 transition-colors duration-150 hover:border-slate-500 hover:bg-slate-800/80"
+              >
+                <Code2 className="h-4 w-4 text-slate-400" />
+                <span>Código C</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onOpenView('REGRAS')}
+                className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-slate-700/80 bg-slate-900/70 px-5 py-3 text-sm font-semibold text-slate-200 transition-colors duration-150 hover:border-slate-500 hover:bg-slate-800/80"
+              >
+                <BookOpen className="h-4 w-4 text-slate-400" />
+                <span>Regras</span>
+              </button>
+            </div>
+
+            <div className="border-t border-slate-800/80 pt-4 text-center">
+              <button
+                type="button"
+                onClick={() => onOpenView('HISTORICO')}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 transition-colors hover:text-cyan-300"
+              >
+                <History className="h-3.5 w-3.5" />
+                <span>Histórico de Partidas</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* STEP 1: ONLINE OR LOCAL */}
+        {step === 'START_TYPE' && (
+          <div className="space-y-5">
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => handleBack('ROOT')}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-slate-100"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span>Voltar</span>
+              </button>
+              <h2 className="font-display text-2xl font-bold text-slate-100">
+                Escolha o Modo
+              </h2>
+              <span className="w-12" />
+            </div>
+
+            <div className="space-y-3">
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeConfig({ mode: 'ONLINE_P2P' });
+                  setStep('ONLINE_MENU');
+                }}
+                className="flex w-full items-center justify-between rounded-xl border border-slate-700 bg-slate-900/70 px-4 py-4 text-left transition-colors hover:border-cyan-400 hover:bg-cyan-500/10"
+              >
+                <div className="flex items-center gap-3">
+                  <Globe className="h-5 w-5 text-cyan-400" />
+                  <div>
+                    <div className="text-base font-bold text-slate-100">Online</div>
+                    <div className="text-xs text-slate-400">
+                      Jogar à distância por código de sala
+                    </div>
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setStep('LOCAL_MENU')}
+                className="flex w-full items-center justify-between rounded-xl border border-slate-700 bg-slate-900/70 px-4 py-4 text-left transition-colors hover:border-cyan-400 hover:bg-cyan-500/10"
+              >
+                <div className="flex items-center gap-3">
+                  <Gamepad2 className="h-5 w-5 text-emerald-400" />
+                  <div>
+                    <div className="text-base font-bold text-slate-100">Local</div>
+                    <div className="text-xs text-slate-400">
+                      Contra a CPU ou 2 jogadores no mesmo aparelho
+                    </div>
+                  </div>
+                </div>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* STEP 2A: ONLINE MENU (Criar Sala / Entrar na Sala) */}
+        {step === 'ONLINE_MENU' && (
+          <div className="space-y-5">
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => handleBack('START_TYPE')}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-slate-100"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span>Voltar</span>
+              </button>
+              <h2 className="font-display text-2xl font-bold text-slate-100">
+                Modo Online
+              </h2>
+              <span className="w-12" />
+            </div>
+
+            <div className="space-y-3">
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeConfig({ mode: 'ONLINE_P2P' });
+                  setStep('ONLINE_CREATE');
+                  onCreateOnlineRoom();
+                }}
+                className="flex w-full flex-col rounded-xl border border-slate-700 bg-slate-900/70 px-4 py-4 text-left transition-colors hover:border-cyan-400 hover:bg-cyan-500/10"
+              >
+                <span className="text-base font-bold text-slate-100">Criar Sala</span>
+                <span className="mt-0.5 text-xs text-slate-400">
+                  Gera um código único para compartilhar com seu amigo
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeConfig({ mode: 'ONLINE_P2P' });
+                  setStep('ONLINE_JOIN');
+                }}
+                className="flex w-full flex-col rounded-xl border border-slate-700 bg-slate-900/70 px-4 py-4 text-left transition-colors hover:border-cyan-400 hover:bg-cyan-500/10"
+              >
+                <span className="text-base font-bold text-slate-100">Entrar na Sala</span>
+                <span className="mt-0.5 text-xs text-slate-400">
+                  Digite o código de uma sala já criada
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* STEP 2A-1: ONLINE CREATE */}
+        {step === 'ONLINE_CREATE' && (
+          <div className="space-y-5">
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => handleBack('ONLINE_MENU')}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-slate-100"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span>Voltar</span>
+              </button>
+              <h2 className="font-display text-2xl font-bold text-slate-100">
+                Criar Sala
+              </h2>
+              <span className="w-12" />
+            </div>
+
             <div>
-              <label className="block text-xs font-semibold text-slate-300">
-                Modo de jogo
-              </label>
-              <div className="mt-2 grid grid-cols-1 gap-2">
-                {MODE_OPTIONS.map((m) => {
-                  const active = config.mode === m.id;
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => {
-                        if (config.mode === 'ONLINE_P2P' && m.id !== 'ONLINE_P2P') {
-                          onCancelOnline();
-                        }
-                        onChangeConfig({ mode: m.id });
-                      }}
-                      className={`flex items-center justify-between rounded-lg border px-3.5 py-2.5 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-cyan-400 ${
-                        active
-                          ? 'border-cyan-400 bg-cyan-500/10 text-slate-100'
-                          : 'border-slate-700/70 bg-slate-900/50 text-slate-300 hover:border-slate-600 hover:text-slate-100'
-                      }`}
-                    >
-                      <span className="text-sm font-semibold whitespace-nowrap">
-                        {m.label}
-                      </span>
-                      <span className="text-xs text-slate-400">{m.detail}</span>
-                    </button>
-                  );
-                })}
+              <span className="block text-xs font-semibold text-slate-300">
+                Pontos para vencer
+              </span>
+              <div className="mt-2 flex rounded-lg border border-slate-800 bg-slate-900 p-1">
+                {POINTS_OPTIONS.map((pts) => (
+                  <button
+                    key={pts}
+                    type="button"
+                    onClick={() => onChangeConfig({ pointsToWin: pts })}
+                    className={`flex-1 rounded-md py-1.5 text-xs font-medium tabular-nums transition-colors ${
+                      config.pointsToWin === pts
+                        ? 'bg-slate-700 text-slate-100'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {pts} pts
+                  </button>
+                ))}
               </div>
             </div>
 
-            {/* Online P2P Lobby Panel */}
-            {config.mode === 'ONLINE_P2P' && (
-              <div className="rounded-lg border border-cyan-500/40 bg-slate-900/75 p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-cyan-300">
-                    <Globe className="h-4 w-4" />
-                    <span>Sala Online P2P (WebRTC)</span>
-                  </div>
-                  <div className="flex rounded-md border border-slate-700 bg-slate-950 p-0.5 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOnlineTab('CREATE');
-                        if (onlineStatus !== 'IDLE') onCancelOnline();
-                      }}
-                      className={`rounded px-2.5 py-1 font-medium transition-colors ${
-                        onlineTab === 'CREATE'
-                          ? 'bg-slate-700 text-slate-100'
-                          : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      Criar Sala
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOnlineTab('JOIN');
-                        if (onlineStatus !== 'IDLE') onCancelOnline();
-                      }}
-                      className={`rounded px-2.5 py-1 font-medium transition-colors ${
-                        onlineTab === 'JOIN'
-                          ? 'bg-slate-700 text-slate-100'
-                          : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      Entrar
-                    </button>
+            {onlineRoomCode && (
+              <div className="flex items-center justify-between rounded-xl border border-slate-700 bg-slate-950 px-4 py-3">
+                <div>
+                  <div className="text-[11px] text-slate-400">Código da Sala</div>
+                  <div className="font-mono-tabular text-2xl font-bold tracking-wider text-cyan-300">
+                    {onlineRoomCode}
                   </div>
                 </div>
-
-                {onlineTab === 'CREATE' ? (
-                  <div className="space-y-3">
-                    {onlineStatus === 'IDLE' || onlineStatus === 'ERROR' ? (
-                      <button
-                        type="button"
-                        onClick={onCreateOnlineRoom}
-                        className="w-full rounded-lg bg-cyan-500 px-4 py-2 text-sm font-bold text-slate-950 transition-colors hover:bg-cyan-400"
-                      >
-                        Gerar Código da Sala
-                      </button>
-                    ) : (
-                      <div className="space-y-2.5">
-                        <div className="flex items-center justify-between rounded-lg border border-slate-700 bg-slate-950 px-3 py-2">
-                          <div>
-                            <div className="text-[11px] text-slate-400">Código da Sala</div>
-                            <div className="font-mono-tabular text-lg font-bold tracking-wider text-cyan-300">
-                              {onlineRoomCode}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={handleCopyCode}
-                            className="flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-slate-500"
-                          >
-                            {copied ? (
-                              <>
-                                <Check className="h-3.5 w-3.5 text-emerald-400" />
-                                <span>Copiado</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="h-3.5 w-3.5" />
-                                <span>Copiar</span>
-                              </>
-                            )}
-                          </button>
-                        </div>
-
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="flex items-center gap-1.5 text-slate-300">
-                            {(onlineStatus === 'CONNECTING' ||
-                              onlineStatus === 'WAITING_OPPONENT') && (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin text-cyan-400" />
-                            )}
-                            <span>{onlineMessage}</span>
-                          </span>
-                          <button
-                            type="button"
-                            onClick={onCancelOnline}
-                            className="text-slate-400 hover:text-red-300"
-                          >
-                            Cancelar
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                    {onlineStatus === 'ERROR' && (
-                      <p className="flex items-center gap-1.5 text-xs text-red-400">
-                        <XCircle className="h-3.5 w-3.5 shrink-0" />
-                        <span>{onlineMessage}</span>
-                      </p>
-                    )}
-                  </div>
-                ) : (
-                  <div className="space-y-2.5">
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={joinCodeInput}
-                        onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
-                        placeholder="Ex: PONGO-4829"
-                        maxLength={12}
-                        className="font-mono-tabular flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        disabled={onlineStatus === 'CONNECTING'}
-                        onClick={() => onJoinOnlineRoom(joinCodeInput)}
-                        className="rounded-lg bg-cyan-500 px-4 py-2 text-sm font-bold text-slate-950 transition-colors hover:bg-cyan-400 disabled:opacity-50 whitespace-nowrap"
-                      >
-                        {onlineStatus === 'CONNECTING' ? 'Entrando...' : 'Entrar'}
-                      </button>
-                    </div>
-                    {onlineMessage && onlineRole === 'GUEST' && (
-                      <p
-                        className={`text-xs ${
-                          onlineStatus === 'ERROR' ? 'text-red-400' : 'text-slate-300'
-                        }`}
-                      >
-                        {onlineMessage}
-                      </p>
-                    )}
-                  </div>
-                )}
+                <button
+                  type="button"
+                  onClick={handleCopyCode}
+                  className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:border-slate-500"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-400" />
+                      <span>Copiado</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" />
+                      <span>Copiar</span>
+                    </>
+                  )}
+                </button>
               </div>
             )}
 
-            {/* Conditional CPU Difficulty & Score Target */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {config.mode === 'CPU' && (
-                <div>
-                  <span className="block text-xs font-semibold text-slate-300">
-                    Dificuldade da CPU
+            <div className="rounded-lg border border-slate-800 bg-slate-900/70 px-3.5 py-2.5 text-xs">
+              {onlineStatus === 'ERROR' ? (
+                <div className="flex items-center justify-between gap-2 text-red-400">
+                  <span className="flex items-center gap-1.5">
+                    <XCircle className="h-4 w-4 shrink-0" />
+                    <span>{onlineMessage}</span>
                   </span>
-                  <div className="mt-2 flex rounded-lg border border-slate-800 bg-slate-900/90 p-1">
-                    {DIFFICULTY_OPTIONS.map((d) => {
-                      const active = config.difficulty === d.id;
-                      return (
-                        <button
-                          key={d.id}
-                          type="button"
-                          onClick={() => onChangeConfig({ difficulty: d.id })}
-                          className={`flex-1 rounded-md px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                            active
-                              ? 'bg-slate-700 text-slate-100'
-                              : 'text-slate-400 hover:text-slate-200'
-                          }`}
-                        >
-                          {d.label}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <button
+                    type="button"
+                    onClick={onCreateOnlineRoom}
+                    className="font-semibold text-cyan-300 hover:underline"
+                  >
+                    Tentar
+                  </button>
                 </div>
-              )}
-
-              {config.mode !== 'SURVIVAL' && (
-                <div className={config.mode !== 'CPU' ? 'sm:col-span-2' : ''}>
-                  <span className="block text-xs font-semibold text-slate-300">
-                    Pontos para vencer
-                  </span>
-                  <div className="mt-2 flex rounded-lg border border-slate-800 bg-slate-900/90 p-1">
-                    {POINTS_OPTIONS.map((pts) => {
-                      const active = config.pointsToWin === pts;
-                      return (
-                        <button
-                          key={pts}
-                          type="button"
-                          onClick={() => onChangeConfig({ pointsToWin: pts })}
-                          className={`flex-1 rounded-md px-2 py-1.5 text-xs font-medium tabular-nums transition-colors whitespace-nowrap ${
-                            active
-                              ? 'bg-slate-700 text-slate-100'
-                              : 'text-slate-400 hover:text-slate-200'
-                          }`}
-                        >
-                          {pts} pts
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+              ) : (
+                <span className="flex items-center gap-2 text-slate-300">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-cyan-400" />
+                  <span>{onlineMessage || 'Abrindo sala P2P...'}</span>
+                </span>
               )}
             </div>
+          </div>
+        )}
 
-            {/* Gamepad Mode Selector */}
-            <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-                  <Gamepad2 className="h-4 w-4 text-cyan-400" />
-                  <span>Controles Xbox / Genérico</span>
+        {/* STEP 2A-2: ONLINE JOIN */}
+        {step === 'ONLINE_JOIN' && (
+          <div className="space-y-5">
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => handleBack('ONLINE_MENU')}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-slate-100"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span>Voltar</span>
+              </button>
+              <h2 className="font-display text-2xl font-bold text-slate-100">
+                Entrar na Sala
+              </h2>
+              <span className="w-12" />
+            </div>
+
+            <div className="space-y-3">
+              <label className="block text-xs font-semibold text-slate-300">
+                Código da Sala
+              </label>
+              <input
+                type="text"
+                value={joinCodeInput}
+                onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+                placeholder="Ex: PONGO-4829"
+                maxLength={12}
+                className="font-mono-tabular w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-center text-lg font-bold tracking-wider text-slate-100 placeholder:text-slate-600 focus:border-cyan-400 focus:outline-none"
+              />
+
+              <button
+                type="button"
+                disabled={onlineStatus === 'CONNECTING'}
+                onClick={() => onJoinOnlineRoom(joinCodeInput)}
+                className="w-full rounded-xl bg-cyan-500 px-4 py-3 text-sm font-bold text-slate-950 transition-colors hover:bg-cyan-400 disabled:opacity-50"
+              >
+                {onlineStatus === 'CONNECTING' ? 'Conectando...' : 'Conectar na Sala'}
+              </button>
+
+              {onlineMessage && onlineRole === 'GUEST' && (
+                <p
+                  className={`text-center text-xs ${
+                    onlineStatus === 'ERROR' ? 'text-red-400' : 'text-slate-300'
+                  }`}
+                >
+                  {onlineMessage}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* STEP 2B: LOCAL MENU (Contra CPU / Contra Outro Player) */}
+        {step === 'LOCAL_MENU' && (
+          <div className="space-y-5">
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => handleBack('START_TYPE')}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-slate-100"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span>Voltar</span>
+              </button>
+              <h2 className="font-display text-2xl font-bold text-slate-100">
+                Partida Local
+              </h2>
+              <span className="w-12" />
+            </div>
+
+            <div className="space-y-3">
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeConfig({ mode: 'CPU' });
+                  setStep('LOCAL_CPU');
+                }}
+                className="flex w-full items-center gap-3 rounded-xl border border-slate-700 bg-slate-900/70 px-4 py-4 text-left transition-colors hover:border-cyan-400 hover:bg-cyan-500/10"
+              >
+                <Cpu className="h-5 w-5 text-cyan-400" />
+                <div>
+                  <div className="text-base font-bold text-slate-100">Contra CPU</div>
+                  <div className="text-xs text-slate-400">
+                    Desafie a inteligência artificial em 3 níveis
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeConfig({ mode: 'LOCAL_2P' });
+                  setStep('LOCAL_2P_INPUT');
+                }}
+                className="flex w-full items-center gap-3 rounded-xl border border-slate-700 bg-slate-900/70 px-4 py-4 text-left transition-colors hover:border-cyan-400 hover:bg-cyan-500/10"
+              >
+                <Users className="h-5 w-5 text-emerald-400" />
+                <div>
+                  <div className="text-base font-bold text-slate-100">
+                    Contra Outro Player
+                  </div>
+                  <div className="text-xs text-slate-400">
+                    Escolha jogar no teclado ou com controle físico
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onStartGame('SURVIVAL')}
+                className="flex w-full items-center justify-between rounded-xl border border-slate-800 bg-slate-900/40 px-4 py-3 text-left transition-colors hover:border-slate-600"
+              >
+                <span className="text-sm font-semibold text-slate-200">
+                  Modo Sobrevivência
                 </span>
-                <span className="font-mono-tabular text-[11px] text-slate-400">
+                <span className="text-xs text-slate-400">3 vidas · rali infinito</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* STEP 2B-1: LOCAL VS CPU */}
+        {step === 'LOCAL_CPU' && (
+          <div className="space-y-5">
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => handleBack('LOCAL_MENU')}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-slate-100"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span>Voltar</span>
+              </button>
+              <h2 className="font-display text-2xl font-bold text-slate-100">
+                Contra CPU
+              </h2>
+              <span className="w-12" />
+            </div>
+
+            <div>
+              <span className="block text-xs font-semibold text-slate-300">
+                Dificuldade
+              </span>
+              <div className="mt-2 flex rounded-lg border border-slate-800 bg-slate-900 p-1">
+                {DIFFICULTY_OPTIONS.map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => onChangeConfig({ difficulty: d.id })}
+                    className={`flex-1 rounded-md py-2 text-xs font-medium transition-colors ${
+                      config.difficulty === d.id
+                        ? 'bg-slate-700 text-slate-100'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {d.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <span className="block text-xs font-semibold text-slate-300">
+                Pontos para vencer
+              </span>
+              <div className="mt-2 flex rounded-lg border border-slate-800 bg-slate-900 p-1">
+                {POINTS_OPTIONS.map((pts) => (
+                  <button
+                    key={pts}
+                    type="button"
+                    onClick={() => onChangeConfig({ pointsToWin: pts })}
+                    className={`flex-1 rounded-md py-2 text-xs font-medium tabular-nums transition-colors ${
+                      config.pointsToWin === pts
+                        ? 'bg-slate-700 text-slate-100'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {pts} pts
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onStartGame('CPU')}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-cyan-500 px-5 py-3 text-base font-bold text-slate-950 transition-colors hover:bg-cyan-400"
+            >
+              <Play className="h-4 w-4 fill-current" />
+              <span>Começar Partida</span>
+            </button>
+          </div>
+        )}
+
+        {/* STEP 2B-2: LOCAL 2P - KEYBOARD OR CONTROLLER */}
+        {step === 'LOCAL_2P_INPUT' && (
+          <div className="space-y-5">
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => handleBack('LOCAL_MENU')}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-slate-100"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span>Voltar</span>
+              </button>
+              <h2 className="font-display text-2xl font-bold text-slate-100">
+                2 Jogadores
+              </h2>
+              <span className="w-12" />
+            </div>
+
+            <p className="text-center text-xs text-slate-400">
+              Como vocês querem jogar localmente?
+            </p>
+
+            <div className="space-y-3">
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeConfig({ mode: 'LOCAL_2P', local2PInput: 'KEYBOARD' });
+                  onStartGame('LOCAL_2P');
+                }}
+                className="flex w-full items-center gap-3 rounded-xl border border-slate-700 bg-slate-900/70 px-4 py-4 text-left transition-colors hover:border-cyan-400 hover:bg-cyan-500/10"
+              >
+                <Keyboard className="h-5 w-5 text-cyan-400" />
+                <div>
+                  <div className="text-base font-bold text-slate-100">Teclado</div>
+                  <div className="text-xs text-slate-400">
+                    J1: W / S + Espaço · J2: ↑ / ↓ ou I / K + Enter
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeConfig({ mode: 'LOCAL_2P', local2PInput: 'GAMEPAD' });
+                  setStep('LOCAL_2P_GAMEPAD');
+                }}
+                className="flex w-full items-center justify-between rounded-xl border border-slate-700 bg-slate-900/70 px-4 py-4 text-left transition-colors hover:border-cyan-400 hover:bg-cyan-500/10"
+              >
+                <div className="flex items-center gap-3">
+                  <Gamepad2 className="h-5 w-5 text-emerald-400" />
+                  <div>
+                    <div className="text-base font-bold text-slate-100">Controle</div>
+                    <div className="text-xs text-slate-400">
+                      Xbox ou genérico (dividido ou separado)
+                    </div>
+                  </div>
+                </div>
+                <span className="font-mono-tabular text-xs text-slate-400">
                   {gamepadCount} conectado(s)
                 </span>
-              </div>
+              </button>
+            </div>
+          </div>
+        )}
 
-              {config.mode === 'LOCAL_2P' && (
-                <div className="mt-2 flex rounded-lg border border-slate-800 bg-slate-950 p-1">
-                  {GAMEPAD_MODE_OPTIONS.map((opt) => {
-                    const active = config.gamepadMode === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => onChangeConfig({ gamepadMode: opt.id })}
-                        className={`flex-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
-                          active
-                            ? 'bg-slate-700 text-slate-100'
-                            : 'text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              <p className="mt-1.5 text-[11px] text-slate-400">{padSummary}</p>
+        {/* STEP 2B-3: LOCAL 2P CONTROLLER SUB-CHOICE (DIVIDIDO OU SEPARADO) */}
+        {step === 'LOCAL_2P_GAMEPAD' && (
+          <div className="space-y-5">
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => handleBack('LOCAL_2P_INPUT')}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-slate-100"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span>Voltar</span>
+              </button>
+              <h2 className="font-display text-2xl font-bold text-slate-100">
+                Modo do Controle
+              </h2>
+              <span className="w-12" />
             </div>
 
-            {/* Modifiers & Input Toggles */}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="rounded-lg border border-slate-800 bg-slate-900/60 px-3 py-2 text-center text-xs text-slate-300">
+              Controles detectados:{' '}
+              <span className="font-mono-tabular font-bold text-cyan-300">
+                {gamepadCount}
+              </span>
+              {gamepadCount === 0 && (
+                <span className="block mt-0.5 text-[11px] text-slate-400">
+                  Conecte o controle e pressione qualquer botão para ativar
+                </span>
+              )}
+            </div>
+
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={() => onChangeConfig({ gamepadMode: 'SPLIT_1P_2P' })}
+                className={`w-full rounded-xl border px-4 py-3.5 text-left transition-colors ${
+                  config.gamepadMode === 'SPLIT_1P_2P' ||
+                  (config.gamepadMode === 'AUTO' && gamepadCount <= 1)
+                    ? 'border-cyan-400 bg-cyan-500/10'
+                    : 'border-slate-700 bg-slate-900/70 hover:border-slate-500'
+                }`}
+              >
+                <div className="text-sm font-bold text-slate-100">
+                  Controle Dividido (1 controle)
+                </div>
+                <div className="mt-0.5 text-xs text-slate-400">
+                  Metade esquerda (J1: Stick Esq / D-Pad + LB) · Metade direita (J2: Stick Dir / Y·A + RB)
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onChangeConfig({ gamepadMode: 'DUAL_CONTROLLERS' })}
+                className={`w-full rounded-xl border px-4 py-3.5 text-left transition-colors ${
+                  config.gamepadMode === 'DUAL_CONTROLLERS' ||
+                  (config.gamepadMode === 'AUTO' && gamepadCount >= 2)
+                    ? 'border-cyan-400 bg-cyan-500/10'
+                    : 'border-slate-700 bg-slate-900/70 hover:border-slate-500'
+                }`}
+              >
+                <div className="text-sm font-bold text-slate-100">
+                  Controles Separados (2 controles)
+                </div>
+                <div className="mt-0.5 text-xs text-slate-400">
+                  Controle 1 movimenta o Jogador 1 · Controle 2 movimenta o Jogador 2
+                </div>
+              </button>
+            </div>
+
+            <div>
+              <span className="block text-xs font-semibold text-slate-300">
+                Pontos para vencer
+              </span>
+              <div className="mt-2 flex rounded-lg border border-slate-800 bg-slate-900 p-1">
+                {POINTS_OPTIONS.map((pts) => (
+                  <button
+                    key={pts}
+                    type="button"
+                    onClick={() => onChangeConfig({ pointsToWin: pts })}
+                    className={`flex-1 rounded-md py-1.5 text-xs font-medium tabular-nums transition-colors ${
+                      config.pointsToWin === pts
+                        ? 'bg-slate-700 text-slate-100'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {pts} pts
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onStartGame('LOCAL_2P')}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-cyan-500 px-5 py-3 text-base font-bold text-slate-950 transition-colors hover:bg-cyan-400"
+            >
+              <Play className="h-4 w-4 fill-current" />
+              <span>Começar Partida</span>
+            </button>
+          </div>
+        )}
+
+        {/* SETTINGS SCREEN (WITH SOUND VOLUME BAR) */}
+        {step === 'SETTINGS' && (
+          <div className="space-y-5">
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => handleBack('ROOT')}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-slate-100"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span>Voltar</span>
+              </button>
+              <h2 className="font-display text-2xl font-bold text-slate-100">
+                Configurações
+              </h2>
+              <span className="w-12" />
+            </div>
+
+            {/* Volume Slider Bar */}
+            <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-2 text-sm font-semibold text-slate-200">
+                  {config.soundEnabled && volumePercent > 0 ? (
+                    <Volume2 className="h-4 w-4 text-cyan-400" />
+                  ) : (
+                    <VolumeX className="h-4 w-4 text-slate-500" />
+                  )}
+                  <span>Volume do Som</span>
+                </span>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono-tabular text-xs font-semibold text-cyan-300">
+                    {config.soundEnabled ? `${volumePercent}%` : 'Mudo'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onChangeConfig({ soundEnabled: !config.soundEnabled })
+                    }
+                    className="rounded-md border border-slate-700 px-2 py-0.5 text-[11px] text-slate-300 hover:border-slate-500"
+                  >
+                    {config.soundEnabled ? 'Silenciar' : 'Ativar'}
+                  </button>
+                </div>
+              </div>
+
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={config.soundEnabled ? volumePercent : 0}
+                aria-label="Volume do som"
+                onChange={(e) => {
+                  const val = Number(e.target.value) / 100;
+                  onChangeConfig({
+                    soundVolume: val,
+                    soundEnabled: val > 0,
+                  });
+                  soundFX.setEnabled(val > 0);
+                  soundFX.setVolume(val);
+                }}
+                onMouseUp={() => soundFX.playUiBlip()}
+                onTouchEnd={() => soundFX.playUiBlip()}
+                className="mt-3 h-2 w-full cursor-pointer accent-cyan-400"
+              />
+            </div>
+
+            {/* Visual Theme */}
+            <div>
+              <span className="block text-xs font-semibold text-slate-300">
+                Visual da Quadra
+              </span>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => onChangeConfig({ theme: 'ARCADE' })}
+                  className={`flex items-center justify-center gap-2 rounded-lg border py-2.5 text-xs font-semibold transition-colors ${
+                    config.theme === 'ARCADE'
+                      ? 'border-cyan-400 bg-cyan-500/10 text-slate-100'
+                      : 'border-slate-700 bg-slate-900/60 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <Monitor className="h-4 w-4" />
+                  <span>Arcade HD</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeConfig({ theme: 'TUI_CLASSIC' })}
+                  className={`flex items-center justify-center gap-2 rounded-lg border py-2.5 text-xs font-semibold transition-colors ${
+                    config.theme === 'TUI_CLASSIC'
+                      ? 'border-cyan-400 bg-cyan-500/10 text-slate-100'
+                      : 'border-slate-700 bg-slate-900/60 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <Terminal className="h-4 w-4" />
+                  <span>Terminal TUI</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Power-ups & Mouse */}
+            <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={() =>
                   onChangeConfig({ powerUpsEnabled: !config.powerUpsEnabled })
                 }
-                className={`rounded-lg border px-3 py-2 text-left text-xs transition-colors ${
+                className={`rounded-lg border px-3 py-2.5 text-left text-xs transition-colors ${
                   config.powerUpsEnabled
                     ? 'border-emerald-500/60 bg-emerald-500/10 text-emerald-200'
-                    : 'border-slate-700 bg-slate-900/50 text-slate-400'
+                    : 'border-slate-700 bg-slate-900/60 text-slate-400'
                 }`}
               >
                 <div className="font-semibold">Poderes na Quadra</div>
                 <div className="mt-0.5 text-[11px] opacity-80">
-                  {config.powerUpsEnabled ? 'Pet, ×2 e Turbo ativos' : 'Modo Clássico'}
+                  {config.powerUpsEnabled ? 'Ativados' : 'Desativados'}
                 </div>
               </button>
 
@@ -472,98 +934,20 @@ export function TitleMenu({
                 onClick={() =>
                   onChangeConfig({ mouseControlP1: !config.mouseControlP1 })
                 }
-                className={`rounded-lg border px-3 py-2 text-left text-xs transition-colors ${
+                className={`rounded-lg border px-3 py-2.5 text-left text-xs transition-colors ${
                   config.mouseControlP1
                     ? 'border-cyan-500/60 bg-cyan-500/10 text-cyan-200'
-                    : 'border-slate-700 bg-slate-900/50 text-slate-400'
+                    : 'border-slate-700 bg-slate-900/60 text-slate-400'
                 }`}
               >
-                <div className="font-semibold">Mouse / Toque</div>
+                <div className="font-semibold">Mouse (Jogador 1)</div>
                 <div className="mt-0.5 text-[11px] opacity-80">
-                  {config.mouseControlP1 ? 'Ativado + Teclado' : 'Apenas Teclado / Pad'}
+                  {config.mouseControlP1 ? 'Ativado' : 'Desativado'}
                 </div>
               </button>
             </div>
           </div>
-
-          {config.mode !== 'ONLINE_P2P' && (
-            <div className="mt-6 border-t border-slate-800/80 pt-4">
-              <button
-                type="button"
-                onClick={onStartGame}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-cyan-500 px-5 py-3 text-base font-bold text-slate-950 transition-colors duration-150 hover:bg-cyan-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
-              >
-                <Play className="h-4 w-4 fill-current" />
-                <span>Iniciar Partida</span>
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Right Live Attract-Mode Preview Column */}
-        <div className="flex flex-col justify-between rounded-xl border border-slate-800 bg-[#111A2E] p-5 sm:p-6 lg:col-span-7">
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-4">
-            <div>
-              <h2 className="font-display text-xl font-bold text-slate-100">
-                Prévia ao vivo da quadra
-              </h2>
-              <p className="text-xs text-slate-400">
-                Alterne entre o motor Arcade HD e a grade fiel 80×24 do terminal C99
-              </p>
-            </div>
-
-            <div className="flex items-center rounded-lg border border-slate-800 bg-slate-900/90 p-1">
-              <button
-                type="button"
-                onClick={() => setTheme('ARCADE')}
-                className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                  config.theme === 'ARCADE'
-                    ? 'bg-slate-700 text-slate-100'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Monitor className="h-3.5 w-3.5" />
-                <span>Arcade HD</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setTheme('TUI_CLASSIC')}
-                className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                  config.theme === 'TUI_CLASSIC'
-                    ? 'bg-slate-700 text-slate-100'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Terminal className="h-3.5 w-3.5" />
-                <span>Terminal TUI</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="relative overflow-hidden rounded-lg border border-slate-800 bg-[#070B12]">
-            <canvas
-              ref={canvasRef}
-              width={COURT_WIDTH}
-              height={COURT_HEIGHT}
-              className="block aspect-video w-full"
-            />
-          </div>
-
-          <div className="mt-4 space-y-2 border-t border-slate-800/80 pt-4 text-xs text-slate-400">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span>
-                <strong className="text-red-400">J1:</strong> W / S + Espaço · Analógico Esq / LB
-              </span>
-              <span>
-                <strong className="text-blue-400">J2:</strong> ↑ / ↓ ou I / K + Enter · Analógico Dir / RB
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-              <span>Poderes: ×2 Bola Dupla · ⚡ Vel. Extrema · P Pet Guardião (segura 1,5s e cospe)</span>
-              <span className="font-mono-tabular">Pausa: Esc / P</span>
-            </div>
-          </div>
-        </div>
+        )}
       </div>
     </section>
   );

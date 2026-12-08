@@ -1,0 +1,6 @@
+{
+  "name": "Pongo Arena",
+  "description": "Reconstrução interativa em HTML5 Canvas do Jogo-Pongo_ELEUDSON (MaikOFC), com modos 1P vs CPU, 2P local, Sobrevivência, Smash, modificadores de quadra e modo Terminal TUI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

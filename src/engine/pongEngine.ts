@@ -1,0 +1,934 @@
+import {
+  Ball,
+  Difficulty,
+  GameConfig,
+  InputState,
+  Paddle,
+  PowerUpOrb,
+  PowerUpType,
+  WorldSnapshot,
+  WorldState,
+} from '../types/game';
+import { soundFX } from '../utils/sound';
+
+export const COURT_WIDTH = 960;
+export const COURT_HEIGHT = 540;
+export const COURT_PADDING = 20;
+export const PADDLE_WIDTH = 14;
+export const PADDLE_BASE_HEIGHT = 92;
+export const PADDLE_EXPANDED_HEIGHT = 142;
+export const PADDLE_OFFSET_X = 36;
+export const PADDLE_SPEED = 520;
+export const BALL_RADIUS = 9;
+export const BALL_BASE_SPEED = 450;
+export const BALL_MAX_SPEED = 980;
+export const BALL_TURBO_MAX_SPEED = 1220;
+export const PET_HOLD_DURATION = 1.5;
+
+const POWERUP_TYPES: PowerUpType[] = [
+  'MULTI_BALL',
+  'TURBO_BALL',
+  'GUARDIAN_PET',
+  'EXPAND_PADDLE',
+  'SHIELD',
+];
+
+const POWERUP_LABELS: Record<PowerUpType, { label: string; color: string }> = {
+  EXPAND_PADDLE: { label: 'Raquete +', color: '#10B981' },
+  MULTI_BALL: { label: 'Bola Dupla!', color: '#FACC15' },
+  SHIELD: { label: 'Escudo', color: '#06B6D4' },
+  TURBO_BALL: { label: 'Vel. Extrema!', color: '#F97316' },
+  GUARDIAN_PET: { label: 'Pet Guardião!', color: '#F472B6' },
+};
+
+function createPaddle(x: number, side: 1 | 2): Paddle {
+  return {
+    x,
+    y: COURT_HEIGHT / 2 - PADDLE_BASE_HEIGHT / 2,
+    width: PADDLE_WIDTH,
+    height: PADDLE_BASE_HEIGHT,
+    baseHeight: PADDLE_BASE_HEIGHT,
+    vy: 0,
+    smashCharge: 100,
+    smashActiveTimer: 0,
+    expandTimer: 0,
+    hasShield: false,
+    hitFlash: 0,
+    pet: {
+      active: false,
+      x: side === 1 ? x + PADDLE_WIDTH + 32 : x - 32,
+      y: COURT_HEIGHT / 2,
+      holdingBallId: null,
+      holdTimer: 0,
+      spitCooldown: 0,
+      aimOffsetY: 0,
+    },
+  };
+}
+
+function createBall(id: number, dir: 1 | -1, speed = BALL_BASE_SPEED): Ball {
+  const angle = Math.random() * 0.56 - 0.28;
+  return {
+    id,
+    x: COURT_WIDTH / 2,
+    y: COURT_HEIGHT / 2,
+    vx: Math.cos(angle) * speed * dir,
+    vy: Math.sin(angle) * speed,
+    radius: BALL_RADIUS,
+    speed,
+    lastHitBy: null,
+    isTurbo: false,
+    isSmash: false,
+    heldByPet: null,
+    trail: [],
+  };
+}
+
+export function createInitialWorld(config: GameConfig): WorldState {
+  const dir: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
+  return {
+    p1: createPaddle(PADDLE_OFFSET_X, 1),
+    p2: createPaddle(COURT_WIDTH - PADDLE_OFFSET_X - PADDLE_WIDTH, 2),
+    balls: [createBall(1, dir, BALL_BASE_SPEED)],
+    orbs: [],
+    particles: [],
+    callouts: [],
+    stats: {
+      score1: 0,
+      score2: 0,
+      lives: config.mode === 'SURVIVAL' ? 3 : 0,
+      survivalPoints: 0,
+      currentRally: 0,
+      bestRally: 0,
+      maxSpeedKmh: Math.round(BALL_BASE_SPEED * 0.18),
+      smashes1: 0,
+      smashes2: 0,
+      powerUpsCollected: 0,
+      elapsedSeconds: 0,
+    },
+    serveTimer: 0.65,
+    serveDirection: dir,
+    orbSpawnTimer: 4.5,
+    hitStopTimer: 0,
+    shakeTimer: 0,
+    shakeIntensity: 0,
+    winner: null,
+    nextEntityId: 2,
+  };
+}
+
+function spawnParticles(
+  world: WorldState,
+  x: number,
+  y: number,
+  color: string,
+  count: number,
+  speedScale = 1
+): void {
+  for (let i = 0; i < count; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const spd = (80 + Math.random() * 220) * speedScale;
+    world.particles.push({
+      x,
+      y,
+      vx: Math.cos(angle) * spd,
+      vy: Math.sin(angle) * spd,
+      life: 0.35 + Math.random() * 0.25,
+      maxLife: 0.6,
+      size: 2.5 + Math.random() * 3.5,
+      color,
+    });
+  }
+}
+
+function addCallout(
+  world: WorldState,
+  x: number,
+  y: number,
+  text: string,
+  color: string
+): void {
+  world.callouts.push({
+    id: world.nextEntityId++,
+    x,
+    y,
+    text,
+    color,
+    life: 0.95,
+    maxLife: 0.95,
+  });
+}
+
+function clampPaddle(paddle: Paddle): void {
+  const minY = COURT_PADDING + 4;
+  const maxY = COURT_HEIGHT - COURT_PADDING - 4 - paddle.height;
+  if (paddle.y < minY) {
+    paddle.y = minY;
+    paddle.vy = 0;
+  } else if (paddle.y > maxY) {
+    paddle.y = maxY;
+    paddle.vy = 0;
+  }
+}
+
+function predictBallYAtX(ball: Ball, targetX: number): number {
+  if (Math.abs(ball.vx) < 1) return ball.y;
+  const timeToReach = (targetX - ball.x) / ball.vx;
+  if (timeToReach <= 0) return COURT_HEIGHT / 2;
+
+  const minY = COURT_PADDING + ball.radius;
+  const maxY = COURT_HEIGHT - COURT_PADDING - ball.radius;
+  const span = maxY - minY;
+  let projected = ball.y + ball.vy * timeToReach - minY;
+  const period = span * 2;
+  projected = ((projected % period) + period) % period;
+  if (projected > span) {
+    projected = period - projected;
+  }
+  return minY + projected;
+}
+
+function updateCpuPaddle(
+  paddle: Paddle,
+  balls: Ball[],
+  difficulty: Difficulty,
+  dt: number,
+  isLeftSide = false,
+  survivalLevel = 0
+): void {
+  let targetBall: Ball | null = null;
+  let bestDist = Infinity;
+  for (const b of balls) {
+    if (b.heldByPet !== null) continue;
+    const headingToward = isLeftSide ? b.vx < 0 : b.vx > 0;
+    const dist = isLeftSide ? b.x - paddle.x : paddle.x - b.x;
+    if (headingToward && dist < bestDist) {
+      bestDist = dist;
+      targetBall = b;
+    }
+  }
+
+  let targetY = COURT_HEIGHT / 2;
+  if (targetBall) {
+    if (difficulty === 'CASUAL') {
+      targetY = targetBall.y + Math.sin(targetBall.x * 0.025) * 26;
+    } else if (difficulty === 'TACTICAL') {
+      const lookahead = isLeftSide
+        ? targetBall.x < COURT_WIDTH * 0.65
+        : targetBall.x > COURT_WIDTH * 0.35;
+      targetY = lookahead ? predictBallYAtX(targetBall, paddle.x) : targetBall.y;
+    } else {
+      targetY = predictBallYAtX(targetBall, paddle.x);
+    }
+
+    const closeEnough = isLeftSide
+      ? targetBall.x < paddle.x + 85
+      : targetBall.x > paddle.x - 85;
+    if (
+      closeEnough &&
+      paddle.smashCharge >= 100 &&
+      (difficulty === 'UNBEATABLE' || (difficulty === 'TACTICAL' && Math.random() < 0.08))
+    ) {
+      paddle.smashCharge = 0;
+      paddle.smashActiveTimer = 0.22;
+    }
+  }
+
+  const speedMult =
+    difficulty === 'CASUAL'
+      ? 0.62
+      : difficulty === 'TACTICAL'
+        ? 0.88 + Math.min(0.25, survivalLevel * 0.015)
+        : 1.15;
+
+  const maxStep = PADDLE_SPEED * speedMult * dt;
+  const center = paddle.y + paddle.height / 2;
+  const diff = targetY - center;
+  const deadzone = difficulty === 'CASUAL' ? 14 : 5;
+
+  if (Math.abs(diff) > deadzone) {
+    const move = Math.sign(diff) * Math.min(Math.abs(diff), maxStep);
+    paddle.y += move;
+    paddle.vy = move / Math.max(dt, 0.001);
+  } else {
+    paddle.vy = 0;
+  }
+
+  clampPaddle(paddle);
+}
+
+function updatePaddleTimers(paddle: Paddle, dt: number, triggerSmash: boolean): void {
+  if (paddle.hitFlash > 0) {
+    paddle.hitFlash = Math.max(0, paddle.hitFlash - dt * 4.5);
+  }
+  if (paddle.smashActiveTimer > 0) {
+    paddle.smashActiveTimer = Math.max(0, paddle.smashActiveTimer - dt);
+  } else if (paddle.smashCharge < 100) {
+    paddle.smashCharge = Math.min(100, paddle.smashCharge + dt * 26);
+  }
+
+  if (triggerSmash && paddle.smashCharge >= 100) {
+    paddle.smashCharge = 0;
+    paddle.smashActiveTimer = 0.24;
+  }
+
+  if (paddle.expandTimer > 0) {
+    paddle.expandTimer = Math.max(0, paddle.expandTimer - dt);
+    const targetH = paddle.expandTimer > 0 ? PADDLE_EXPANDED_HEIGHT : paddle.baseHeight;
+    if (paddle.height !== targetH) {
+      const diff = targetH - paddle.height;
+      paddle.height = targetH;
+      paddle.y -= diff / 2;
+      clampPaddle(paddle);
+    }
+  } else if (paddle.height !== paddle.baseHeight) {
+    const diff = paddle.baseHeight - paddle.height;
+    paddle.height = paddle.baseHeight;
+    paddle.y -= diff / 2;
+    clampPaddle(paddle);
+  }
+}
+
+function updateGuardianPet(
+  world: WorldState,
+  paddle: Paddle,
+  side: 1 | 2,
+  dt: number,
+  attractMode: boolean
+): void {
+  const pet = paddle.pet;
+  if (pet.spitCooldown > 0) {
+    pet.spitCooldown = Math.max(0, pet.spitCooldown - dt);
+  }
+  if (!pet.active) return;
+
+  pet.x = side === 1 ? paddle.x + paddle.width + 32 : paddle.x - 32;
+  const targetY = paddle.y + paddle.height / 2;
+
+  if (pet.holdingBallId === null) {
+    // Follow player paddle smoothly while patrolling
+    pet.y += (targetY - pet.y) * Math.min(1, dt * 11);
+    pet.aimOffsetY = 0;
+
+    if (pet.spitCooldown <= 0) {
+      // Check if any free ball enters Pet's catch radius
+      for (const ball of world.balls) {
+        if (ball.heldByPet !== null) continue;
+        const dx = ball.x - pet.x;
+        const dy = ball.y - pet.y;
+        if (dx * dx + dy * dy <= 28 * 28) {
+          pet.holdingBallId = ball.id;
+          pet.holdTimer = PET_HOLD_DURATION;
+          ball.heldByPet = side;
+          ball.vx = 0;
+          ball.vy = 0;
+          ball.x = pet.x;
+          ball.y = pet.y;
+          ball.trail = [];
+          spawnParticles(world, pet.x, pet.y, '#F472B6', 14, 1.0);
+          if (!attractMode) {
+            addCallout(world, pet.x, pet.y - 24, 'Pet 1,5s!', '#F472B6');
+            soundFX.playPetCatch();
+          }
+          break;
+        }
+      }
+    }
+  } else {
+    // Holding the ball for 1.5s: follow the paddle closely so player can aim!
+    pet.y = targetY;
+    pet.aimOffsetY = Math.max(-180, Math.min(180, paddle.vy * 0.34));
+    pet.holdTimer = Math.max(0, pet.holdTimer - dt);
+
+    const heldBall = world.balls.find((b) => b.id === pet.holdingBallId);
+    if (!heldBall) {
+      pet.holdingBallId = null;
+      pet.active = false;
+      return;
+    }
+
+    heldBall.x = pet.x;
+    heldBall.y = pet.y;
+
+    if (pet.holdTimer <= 0) {
+      // Spit the ball rapidly in the aimed direction!
+      const dirX = side === 1 ? 1 : -1;
+      const launchSpeed = Math.min(
+        BALL_TURBO_MAX_SPEED,
+        Math.max(840, heldBall.speed * 1.44)
+      );
+      const aimAngle = Math.max(
+        -0.62,
+        Math.min(0.62, (pet.aimOffsetY / 320))
+      );
+
+      heldBall.heldByPet = null;
+      heldBall.speed = launchSpeed;
+      heldBall.vx = Math.cos(aimAngle) * launchSpeed * dirX;
+      heldBall.vy = Math.sin(aimAngle) * launchSpeed;
+      heldBall.lastHitBy = side;
+      heldBall.isTurbo = true;
+      heldBall.isSmash = true;
+
+      const kmh = Math.round(heldBall.speed * 0.18);
+      world.stats.maxSpeedKmh = Math.max(world.stats.maxSpeedKmh, kmh);
+
+      pet.holdingBallId = null;
+      pet.spitCooldown = 0.5;
+      pet.active = false; // 1 catch-and-spit cycle per orb
+
+      world.hitStopTimer = 0.035;
+      world.shakeTimer = 0.18;
+      world.shakeIntensity = 6.5;
+      spawnParticles(world, pet.x, pet.y, '#F472B6', 22, 1.45);
+      spawnParticles(world, pet.x, pet.y, '#FACC15', 14, 1.3);
+      if (!attractMode) {
+        addCallout(world, pet.x, pet.y - 24, 'DISPARO!', '#F472B6');
+        soundFX.playPetSpit();
+      }
+    }
+  }
+}
+
+function applyPowerUp(
+  world: WorldState,
+  orb: PowerUpOrb,
+  receiver: 1 | 2,
+  ball: Ball,
+  silent: boolean
+): void {
+  const paddle = receiver === 1 ? world.p1 : world.p2;
+  const meta = POWERUP_LABELS[orb.type];
+  world.stats.powerUpsCollected += 1;
+
+  if (orb.type === 'EXPAND_PADDLE') {
+    paddle.expandTimer = 8.5;
+    paddle.height = PADDLE_EXPANDED_HEIGHT;
+    paddle.y -= (PADDLE_EXPANDED_HEIGHT - paddle.baseHeight) / 2;
+    clampPaddle(paddle);
+  } else if (orb.type === 'SHIELD') {
+    paddle.hasShield = true;
+  } else if (orb.type === 'TURBO_BALL') {
+    for (const b of world.balls) {
+      if (b.heldByPet !== null) continue;
+      b.isTurbo = true;
+      b.speed = Math.min(BALL_TURBO_MAX_SPEED, Math.max(820, b.speed * 1.46));
+      const angle = Math.atan2(b.vy, b.vx);
+      b.vx = Math.cos(angle) * b.speed;
+      b.vy = Math.sin(angle) * b.speed;
+      const kmh = Math.round(b.speed * 0.18);
+      world.stats.maxSpeedKmh = Math.max(world.stats.maxSpeedKmh, kmh);
+    }
+    world.shakeTimer = 0.14;
+    world.shakeIntensity = 5;
+  } else if (orb.type === 'MULTI_BALL') {
+    const sourceBalls = world.balls.filter((b) => b.heldByPet === null);
+    for (const src of sourceBalls) {
+      if (world.balls.length >= 4) break;
+      const cloneSpeed = Math.max(BALL_BASE_SPEED, src.speed * 0.96);
+      const clone = createBall(world.nextEntityId++, src.vx >= 0 ? 1 : -1, cloneSpeed);
+      clone.x = src.x;
+      clone.y = src.y;
+      clone.vx = src.vx;
+      clone.vy = -src.vy + (Math.random() * 140 - 70);
+      const mag = Math.hypot(clone.vx, clone.vy) || 1;
+      clone.vx = (clone.vx / mag) * cloneSpeed;
+      clone.vy = (clone.vy / mag) * cloneSpeed;
+      clone.lastHitBy = receiver;
+      clone.isTurbo = src.isTurbo;
+      world.balls.push(clone);
+    }
+  } else if (orb.type === 'GUARDIAN_PET') {
+    paddle.pet.active = true;
+    paddle.pet.holdingBallId = null;
+    paddle.pet.holdTimer = 0;
+    paddle.pet.spitCooldown = 0;
+    paddle.pet.y = paddle.y + paddle.height / 2;
+  }
+
+  spawnParticles(world, orb.x, orb.y, meta.color, 18, 1.15);
+  addCallout(world, orb.x, orb.y - 14, meta.label, meta.color);
+  if (!silent) {
+    soundFX.playPowerUp();
+  }
+}
+
+export function stepWorld(
+  world: WorldState,
+  config: GameConfig,
+  input: InputState,
+  dtRaw: number,
+  attractMode = false
+): { matchEnded: boolean } {
+  const dt = Math.min(dtRaw, 0.033);
+
+  world.particles = world.particles.filter((p) => {
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vx *= 0.96;
+    p.vy *= 0.96;
+    p.life -= dt;
+    return p.life > 0;
+  });
+
+  world.callouts = world.callouts.filter((c) => {
+    c.y -= 28 * dt;
+    c.life -= dt;
+    return c.life > 0;
+  });
+
+  if (world.shakeTimer > 0) {
+    world.shakeTimer = Math.max(0, world.shakeTimer - dt);
+  }
+
+  if (world.hitStopTimer > 0) {
+    world.hitStopTimer = Math.max(0, world.hitStopTimer - dt);
+    return { matchEnded: false };
+  }
+
+  if (!attractMode) {
+    world.stats.elapsedSeconds += dt;
+  }
+
+  // Update P1 Paddle
+  if (attractMode) {
+    updateCpuPaddle(world.p1, world.balls, 'TACTICAL', dt, true);
+    updatePaddleTimers(world.p1, dt, false);
+  } else {
+    if (config.mouseControlP1 && input.pointerY !== null) {
+      const targetTop = input.pointerY - world.p1.height / 2;
+      const prevY = world.p1.y;
+      const diff = targetTop - prevY;
+      const maxMove = PADDLE_SPEED * 1.65 * dt;
+      world.p1.y += Math.sign(diff) * Math.min(Math.abs(diff), maxMove);
+      world.p1.vy = (world.p1.y - prevY) / Math.max(dt, 0.001);
+    } else {
+      let dir1 = 0;
+      if (input.p1Up) dir1 -= 1;
+      if (input.p1Down) dir1 += 1;
+      world.p1.vy = dir1 * PADDLE_SPEED;
+      world.p1.y += world.p1.vy * dt;
+    }
+    clampPaddle(world.p1);
+    updatePaddleTimers(world.p1, dt, input.p1Smash);
+  }
+
+  // Update P2 Paddle
+  if (attractMode || config.mode === 'CPU' || config.mode === 'SURVIVAL') {
+    const cpuDiff: Difficulty =
+      config.mode === 'SURVIVAL' ? 'TACTICAL' : attractMode ? 'TACTICAL' : config.difficulty;
+    updateCpuPaddle(
+      world.p2,
+      world.balls,
+      cpuDiff,
+      dt,
+      false,
+      world.stats.currentRally
+    );
+    updatePaddleTimers(world.p2, dt, false);
+  } else {
+    let dir2 = 0;
+    if (input.p2Up) dir2 -= 1;
+    if (input.p2Down) dir2 += 1;
+    world.p2.vy = dir2 * PADDLE_SPEED;
+    world.p2.y += world.p2.vy * dt;
+    clampPaddle(world.p2);
+    updatePaddleTimers(world.p2, dt, input.p2Smash);
+  }
+
+  if (world.serveTimer > 0) {
+    world.serveTimer = Math.max(0, world.serveTimer - dt);
+    return { matchEnded: false };
+  }
+
+  // Update Guardian Pets
+  updateGuardianPet(world, world.p1, 1, dt, attractMode);
+  updateGuardianPet(world, world.p2, 2, dt, attractMode);
+
+  // Spawn Power-up Orbs
+  if (!attractMode && config.powerUpsEnabled && world.orbs.length < 2) {
+    world.orbSpawnTimer -= dt;
+    if (world.orbSpawnTimer <= 0) {
+      const type = POWERUP_TYPES[Math.floor(Math.random() * POWERUP_TYPES.length)];
+      world.orbs.push({
+        id: world.nextEntityId++,
+        type,
+        x: COURT_WIDTH * 0.34 + Math.random() * (COURT_WIDTH * 0.32),
+        y: COURT_PADDING + 70 + Math.random() * (COURT_HEIGHT - COURT_PADDING * 2 - 140),
+        radius: 17,
+        pulsePhase: 0,
+        ttl: 12,
+      });
+      world.orbSpawnTimer = 5.5 + Math.random() * 3.5;
+    }
+  }
+
+  world.orbs = world.orbs.filter((orb) => {
+    orb.pulsePhase += dt * 4;
+    orb.ttl -= dt;
+    return orb.ttl > 0;
+  });
+
+  // Sub-stepped Ball Physics
+  const SUBSTEPS = 4;
+  const subDt = dt / SUBSTEPS;
+  const ballsToRemove = new Set<number>();
+
+  for (const ball of world.balls) {
+    if (ball.heldByPet !== null) {
+      continue;
+    }
+
+    ball.trail.push({ x: ball.x, y: ball.y });
+    if (ball.trail.length > (ball.isTurbo ? 14 : 10)) {
+      ball.trail.shift();
+    }
+
+    for (let step = 0; step < SUBSTEPS; step++) {
+      ball.x += ball.vx * subDt;
+      ball.y += ball.vy * subDt;
+
+      // Top & Bottom Wall Collisions
+      const minY = COURT_PADDING + ball.radius;
+      const maxY = COURT_HEIGHT - COURT_PADDING - ball.radius;
+      if (ball.y <= minY) {
+        ball.y = minY;
+        ball.vy = Math.abs(ball.vy);
+        spawnParticles(world, ball.x, minY, '#06B6D4', 6, 0.65);
+        if (!attractMode) soundFX.playWallBounce();
+      } else if (ball.y >= maxY) {
+        ball.y = maxY;
+        ball.vy = -Math.abs(ball.vy);
+        spawnParticles(world, ball.x, maxY, '#06B6D4', 6, 0.65);
+        if (!attractMode) soundFX.playWallBounce();
+      }
+
+      // Check Power-up Orbs
+      if (!attractMode && config.powerUpsEnabled) {
+        for (let i = world.orbs.length - 1; i >= 0; i--) {
+          const orb = world.orbs[i];
+          const dx = ball.x - orb.x;
+          const dy = ball.y - orb.y;
+          const hitDist = ball.radius + orb.radius;
+          if (dx * dx + dy * dy <= hitDist * hitDist) {
+            const receiver: 1 | 2 = ball.lastHitBy ?? (ball.vx > 0 ? 1 : 2);
+            applyPowerUp(world, orb, receiver, ball, attractMode);
+            world.orbs.splice(i, 1);
+          }
+        }
+      }
+
+      // Paddle 1 Collision
+      if (
+        ball.vx < 0 &&
+        ball.x - ball.radius <= world.p1.x + world.p1.width &&
+        ball.x + ball.radius >= world.p1.x &&
+        ball.y + ball.radius >= world.p1.y &&
+        ball.y - ball.radius <= world.p1.y + world.p1.height
+      ) {
+        ball.x = world.p1.x + world.p1.width + ball.radius;
+        const hitNorm =
+          (ball.y - (world.p1.y + world.p1.height / 2)) / (world.p1.height / 2);
+        const clampedNorm = Math.max(-1, Math.min(1, hitNorm));
+        const bounceAngle = clampedNorm * (Math.PI * 0.3);
+
+        const isSmash = world.p1.smashActiveTimer > 0;
+        const maxCap = ball.isTurbo ? BALL_TURBO_MAX_SPEED : BALL_MAX_SPEED;
+        const speedBoost = isSmash ? 1.32 : 1.045;
+        ball.speed = Math.min(maxCap, ball.speed * speedBoost);
+
+        const spinVy = world.p1.vy * 0.18;
+        ball.vx = Math.cos(bounceAngle) * ball.speed;
+        ball.vy = Math.sin(bounceAngle) * ball.speed + spinVy;
+        const mag = Math.hypot(ball.vx, ball.vy);
+        ball.vx = (ball.vx / mag) * ball.speed;
+        ball.vy = (ball.vy / mag) * ball.speed;
+
+        ball.lastHitBy = 1;
+        ball.isSmash = isSmash;
+        world.p1.hitFlash = 1;
+        world.p1.smashCharge = Math.min(100, world.p1.smashCharge + 28);
+
+        world.stats.currentRally += 1;
+        world.stats.bestRally = Math.max(world.stats.bestRally, world.stats.currentRally);
+        if (config.mode === 'SURVIVAL' && !attractMode) {
+          world.stats.survivalPoints += isSmash ? 25 : 10;
+        }
+        const kmh = Math.round(ball.speed * 0.18);
+        world.stats.maxSpeedKmh = Math.max(world.stats.maxSpeedKmh, kmh);
+
+        if (isSmash) {
+          world.stats.smashes1 += 1;
+          world.hitStopTimer = 0.042;
+          world.shakeTimer = 0.16;
+          world.shakeIntensity = 6;
+          spawnParticles(world, ball.x, ball.y, '#FACC15', 22, 1.45);
+          if (!attractMode) {
+            addCallout(world, ball.x + 28, ball.y - 18, 'SMASH!', '#FACC15');
+            soundFX.playSmashHit();
+          }
+        } else {
+          spawnParticles(world, ball.x, ball.y, '#EF4444', 10, 0.9);
+          if (!attractMode) soundFX.playPaddleHit(world.stats.currentRally);
+        }
+      }
+
+      // Paddle 2 Collision
+      if (
+        ball.vx > 0 &&
+        ball.x + ball.radius >= world.p2.x &&
+        ball.x - ball.radius <= world.p2.x + world.p2.width &&
+        ball.y + ball.radius >= world.p2.y &&
+        ball.y - ball.radius <= world.p2.y + world.p2.height
+      ) {
+        ball.x = world.p2.x - ball.radius;
+        const hitNorm =
+          (ball.y - (world.p2.y + world.p2.height / 2)) / (world.p2.height / 2);
+        const clampedNorm = Math.max(-1, Math.min(1, hitNorm));
+        const bounceAngle = clampedNorm * (Math.PI * 0.3);
+
+        const isSmash = world.p2.smashActiveTimer > 0;
+        const maxCap = ball.isTurbo ? BALL_TURBO_MAX_SPEED : BALL_MAX_SPEED;
+        const speedBoost = isSmash ? 1.32 : 1.045;
+        ball.speed = Math.min(maxCap, ball.speed * speedBoost);
+
+        const spinVy = world.p2.vy * 0.18;
+        ball.vx = -Math.cos(bounceAngle) * ball.speed;
+        ball.vy = Math.sin(bounceAngle) * ball.speed + spinVy;
+        const mag = Math.hypot(ball.vx, ball.vy);
+        ball.vx = (ball.vx / mag) * ball.speed;
+        ball.vy = (ball.vy / mag) * ball.speed;
+
+        ball.lastHitBy = 2;
+        ball.isSmash = isSmash;
+        world.p2.hitFlash = 1;
+        world.p2.smashCharge = Math.min(100, world.p2.smashCharge + 28);
+
+        world.stats.currentRally += 1;
+        world.stats.bestRally = Math.max(world.stats.bestRally, world.stats.currentRally);
+        const kmh = Math.round(ball.speed * 0.18);
+        world.stats.maxSpeedKmh = Math.max(world.stats.maxSpeedKmh, kmh);
+
+        if (isSmash) {
+          world.stats.smashes2 += 1;
+          world.hitStopTimer = 0.042;
+          world.shakeTimer = 0.16;
+          world.shakeIntensity = 6;
+          spawnParticles(world, ball.x, ball.y, '#FACC15', 22, 1.45);
+          if (!attractMode) {
+            addCallout(world, ball.x - 28, ball.y - 18, 'SMASH!', '#FACC15');
+            soundFX.playSmashHit();
+          }
+        } else {
+          spawnParticles(world, ball.x, ball.y, '#3B82F6', 10, 0.9);
+          if (!attractMode) soundFX.playPaddleHit(world.stats.currentRally);
+        }
+      }
+
+      // Shield Check (Left)
+      if (ball.x - ball.radius <= COURT_PADDING + 8 && ball.vx < 0 && world.p1.hasShield) {
+        world.p1.hasShield = false;
+        ball.x = COURT_PADDING + 10 + ball.radius;
+        ball.vx = Math.abs(ball.vx);
+        spawnParticles(world, ball.x, ball.y, '#06B6D4', 18, 1.1);
+        addCallout(world, ball.x + 36, ball.y, 'Escudo!', '#06B6D4');
+        if (!attractMode) soundFX.playShieldSave();
+      }
+
+      // Shield Check (Right)
+      if (
+        ball.x + ball.radius >= COURT_WIDTH - COURT_PADDING - 8 &&
+        ball.vx > 0 &&
+        world.p2.hasShield
+      ) {
+        world.p2.hasShield = false;
+        ball.x = COURT_WIDTH - COURT_PADDING - 10 - ball.radius;
+        ball.vx = -Math.abs(ball.vx);
+        spawnParticles(world, ball.x, ball.y, '#06B6D4', 18, 1.1);
+        addCallout(world, ball.x - 36, ball.y, 'Escudo!', '#06B6D4');
+        if (!attractMode) soundFX.playShieldSave();
+      }
+
+      // Goal Check
+      if (ball.x < COURT_PADDING - ball.radius) {
+        ballsToRemove.add(ball.id);
+        if (!attractMode) {
+          if (config.mode === 'SURVIVAL') {
+            world.stats.lives = Math.max(0, world.stats.lives - 1);
+            world.stats.score2 += 1;
+          } else {
+            world.stats.score2 += 1;
+          }
+          soundFX.playScore(false);
+          world.shakeTimer = 0.22;
+          world.shakeIntensity = 7;
+        }
+        world.serveDirection = 1;
+        break;
+      } else if (ball.x > COURT_WIDTH - COURT_PADDING + ball.radius) {
+        ballsToRemove.add(ball.id);
+        if (!attractMode) {
+          world.stats.score1 += 1;
+          if (config.mode === 'SURVIVAL') {
+            world.stats.survivalPoints += 100;
+            addCallout(world, COURT_WIDTH / 2, COURT_HEIGHT / 2 - 30, '+100 Ponto!', '#10B981');
+          }
+          soundFX.playScore(true);
+          world.shakeTimer = 0.22;
+          world.shakeIntensity = 7;
+        }
+        world.serveDirection = -1;
+        break;
+      }
+    }
+  }
+
+  if (ballsToRemove.size > 0) {
+    world.balls = world.balls.filter((b) => !ballsToRemove.has(b.id));
+  }
+
+  // Check Victory / Game Over
+  if (!attractMode) {
+    if (config.mode === 'SURVIVAL' && world.stats.lives <= 0) {
+      world.winner = 2;
+      soundFX.playVictory();
+      return { matchEnded: true };
+    }
+    if (config.mode !== 'SURVIVAL') {
+      if (world.stats.score1 >= config.pointsToWin) {
+        world.winner = 1;
+        soundFX.playVictory();
+        return { matchEnded: true };
+      }
+      if (world.stats.score2 >= config.pointsToWin) {
+        world.winner = 2;
+        soundFX.playVictory();
+        return { matchEnded: true };
+      }
+    }
+  }
+
+  // Respawn ball if none left on court
+  if (world.balls.length === 0) {
+    world.stats.currentRally = 0;
+    world.serveTimer = attractMode ? 0.2 : 0.65;
+    world.balls.push(createBall(world.nextEntityId++, world.serveDirection, BALL_BASE_SPEED));
+  }
+
+  return { matchEnded: false };
+}
+
+export function extractWorldSnapshot(world: WorldState): WorldSnapshot {
+  return {
+    p1: {
+      y: world.p1.y,
+      height: world.p1.height,
+      smashCharge: world.p1.smashCharge,
+      smashActiveTimer: world.p1.smashActiveTimer,
+      hasShield: world.p1.hasShield,
+      hitFlash: world.p1.hitFlash,
+      pet: { ...world.p1.pet },
+    },
+    p2: {
+      y: world.p2.y,
+      height: world.p2.height,
+      smashCharge: world.p2.smashCharge,
+      smashActiveTimer: world.p2.smashActiveTimer,
+      hasShield: world.p2.hasShield,
+      hitFlash: world.p2.hitFlash,
+      pet: { ...world.p2.pet },
+    },
+    balls: world.balls.map((b) => ({
+      id: b.id,
+      x: b.x,
+      y: b.y,
+      vx: b.vx,
+      vy: b.vy,
+      isTurbo: b.isTurbo,
+      isSmash: b.isSmash,
+      heldByPet: b.heldByPet,
+    })),
+    orbs: world.orbs.map((o) => ({
+      id: o.id,
+      type: o.type,
+      x: o.x,
+      y: o.y,
+      pulsePhase: o.pulsePhase,
+    })),
+    callouts: world.callouts.map((c) => ({ ...c })),
+    stats: { ...world.stats },
+    serveTimer: world.serveTimer,
+    serveDirection: world.serveDirection,
+    shakeTimer: world.shakeTimer,
+    shakeIntensity: world.shakeIntensity,
+    winner: world.winner,
+  };
+}
+
+export function applyWorldSnapshot(world: WorldState, snap: WorldSnapshot): void {
+  world.p1.y = snap.p1.y;
+  world.p1.height = snap.p1.height;
+  world.p1.smashCharge = snap.p1.smashCharge;
+  world.p1.smashActiveTimer = snap.p1.smashActiveTimer;
+  world.p1.hasShield = snap.p1.hasShield;
+  world.p1.hitFlash = snap.p1.hitFlash;
+  world.p1.pet = { ...snap.p1.pet };
+
+  world.p2.y = snap.p2.y;
+  world.p2.height = snap.p2.height;
+  world.p2.smashCharge = snap.p2.smashCharge;
+  world.p2.smashActiveTimer = snap.p2.smashActiveTimer;
+  world.p2.hasShield = snap.p2.hasShield;
+  world.p2.hitFlash = snap.p2.hitFlash;
+  world.p2.pet = { ...snap.p2.pet };
+
+  // Preserve trails smoothly by ball id on guest client
+  const prevTrails = new Map<number, Array<{ x: number; y: number }>>();
+  for (const b of world.balls) {
+    prevTrails.set(b.id, b.trail);
+  }
+
+  world.balls = snap.balls.map((sb) => {
+    const trail = prevTrails.get(sb.id) ?? [];
+    if (sb.heldByPet === null) {
+      trail.push({ x: sb.x, y: sb.y });
+      if (trail.length > (sb.isTurbo ? 14 : 10)) {
+        trail.shift();
+      }
+    } else {
+      trail.length = 0;
+    }
+    return {
+      id: sb.id,
+      x: sb.x,
+      y: sb.y,
+      vx: sb.vx,
+      vy: sb.vy,
+      radius: BALL_RADIUS,
+      speed: Math.hypot(sb.vx, sb.vy),
+      lastHitBy: null,
+      isTurbo: sb.isTurbo,
+      isSmash: sb.isSmash,
+      heldByPet: sb.heldByPet,
+      trail,
+    };
+  });
+
+  world.orbs = snap.orbs.map((o) => ({
+    id: o.id,
+    type: o.type,
+    x: o.x,
+    y: o.y,
+    radius: 17,
+    pulsePhase: o.pulsePhase,
+    ttl: 10,
+  }));
+
+  world.callouts = snap.callouts;
+  world.stats = { ...snap.stats };
+  world.serveTimer = snap.serveTimer;
+  world.serveDirection = snap.serveDirection;
+  world.shakeTimer = snap.shakeTimer;
+  world.shakeIntensity = snap.shakeIntensity;
+  world.winner = snap.winner;
+}

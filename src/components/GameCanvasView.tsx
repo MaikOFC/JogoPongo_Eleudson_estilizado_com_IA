@@ -31,6 +31,7 @@ import {
   MatchStats,
   OnlineRole,
   OnlineStatus,
+  PinballPhase,
   WorldSnapshot,
   WorldState,
 } from '../types/game';
@@ -41,6 +42,8 @@ interface GuestInputState {
   up: boolean;
   down: boolean;
   smash: boolean;
+  flipLeft: boolean;
+  flipRight: boolean;
 }
 
 interface GameCanvasViewProps {
@@ -62,7 +65,13 @@ interface GameCanvasViewProps {
   onExitToMenu: () => void;
   onMatchComplete: (stats: MatchStats, winner: 1 | 2) => void;
   onSendSnapshot: (snapshot: WorldSnapshot, state: GameState) => void;
-  onSendGuestInput: (up: boolean, down: boolean, smash: boolean) => void;
+  onSendGuestInput: (
+    up: boolean,
+    down: boolean,
+    smash: boolean,
+    flipLeft: boolean,
+    flipRight: boolean
+  ) => void;
   onSendOnlineControl: (action: 'PAUSE' | 'RESUME' | 'RESTART' | 'EXIT') => void;
 }
 
@@ -83,6 +92,7 @@ interface HudSnapshot {
   winner: 1 | 2 | null;
   p1PetHold: number;
   p2PetHold: number;
+  pinballPhase: PinballPhase;
 }
 
 function buildSnapshot(world: WorldState): HudSnapshot {
@@ -103,6 +113,7 @@ function buildSnapshot(world: WorldState): HudSnapshot {
     winner: world.winner,
     p1PetHold: world.p1.pet.holdingBallId !== null ? world.p1.pet.holdTimer : 0,
     p2PetHold: world.p2.pet.holdingBallId !== null ? world.p2.pet.holdTimer : 0,
+    pinballPhase: world.pinballPhase,
   };
 }
 
@@ -130,11 +141,21 @@ export function GameCanvasView({
   const keysRef = useRef<Set<string>>(new Set());
   const keySmashRef = useRef<{ p1: boolean; p2: boolean }>({ p1: false, p2: false });
   const padSmashHeldRef = useRef<{ p1: boolean; p2: boolean }>({ p1: false, p2: false });
+  const mouseButtonsRef = useRef<{ left: boolean; right: boolean }>({
+    left: false,
+    right: false,
+  });
   const pointerYRef = useRef<number | null>(null);
-  const touchHoldRef = useRef<{ up: boolean; down: boolean; smash: boolean }>({
+  const touchHoldRef = useRef<{
+    up: boolean;
+    down: boolean;
+    smash: boolean;
+    smashHold: boolean;
+  }>({
     up: false,
     down: false,
     smash: false,
+    smashHold: false,
   });
 
   const configRef = useRef(config);
@@ -174,17 +195,27 @@ export function GameCanvasView({
       const relevant = [
         'KeyW',
         'KeyS',
+        'KeyA',
+        'KeyD',
         'KeyI',
         'KeyK',
         'ArrowUp',
         'ArrowDown',
+        'ArrowLeft',
+        'ArrowRight',
         'Space',
         'Enter',
         'Escape',
         'KeyP',
       ];
       if (relevant.includes(code)) {
-        if (code === 'ArrowUp' || code === 'ArrowDown' || code === 'Space') {
+        if (
+          code === 'ArrowUp' ||
+          code === 'ArrowDown' ||
+          code === 'ArrowLeft' ||
+          code === 'ArrowRight' ||
+          code === 'Space'
+        ) {
           e.preventDefault();
         }
       }
@@ -214,16 +245,25 @@ export function GameCanvasView({
       keysRef.current.delete(e.code);
     };
 
+    const onMouseUpWindow = (e: MouseEvent) => {
+      if (e.button === 0) mouseButtonsRef.current.left = false;
+      if (e.button === 2) mouseButtonsRef.current.right = false;
+    };
+
     const onBlur = () => {
       keysRef.current.clear();
+      mouseButtonsRef.current.left = false;
+      mouseButtonsRef.current.right = false;
     };
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('mouseup', onMouseUpWindow);
     window.addEventListener('blur', onBlur);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('mouseup', onMouseUpWindow);
       window.removeEventListener('blur', onBlur);
     };
   }, [onSendOnlineControl, onSetGameState]);
@@ -238,7 +278,7 @@ export function GameCanvasView({
     let lastTime = performance.now();
     let hudSyncAcc = 0;
     let netSyncAcc = 0;
-    let lastGuestSent = { up: false, down: false };
+    let lastGuestSent = { up: false, down: false, flipLeft: false, flipRight: false };
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     const tick = (now: number) => {
@@ -272,9 +312,27 @@ export function GameCanvasView({
           keys.has('KeyK') ||
           touchHoldRef.current.down ||
           gp.p2Down;
+        const isPinball = world.pinballPhase !== 'NONE';
+        const gFlipLeft =
+          keys.has('KeyA') ||
+          keys.has('KeyW') ||
+          keys.has('ArrowLeft') ||
+          keys.has('KeyI') ||
+          mouseButtonsRef.current.left ||
+          touchHoldRef.current.up ||
+          gp.p2FlipLeft;
+        const gFlipRight =
+          keys.has('KeyD') ||
+          keys.has('KeyS') ||
+          keys.has('ArrowRight') ||
+          keys.has('KeyK') ||
+          mouseButtonsRef.current.right ||
+          touchHoldRef.current.down ||
+          gp.p2FlipRight;
         const gSmash =
           keySmashRef.current.p1 ||
           keySmashRef.current.p2 ||
+          (isPinball && (keys.has('Space') || keys.has('Enter') || touchHoldRef.current.smashHold)) ||
           touchHoldRef.current.smash ||
           gp.p2Smash;
 
@@ -283,18 +341,26 @@ export function GameCanvasView({
         touchHoldRef.current.smash = false;
 
         netSyncAcc += dt;
-        const changed = gUp !== lastGuestSent.up || gDown !== lastGuestSent.down;
+        const changed =
+          gUp !== lastGuestSent.up ||
+          gDown !== lastGuestSent.down ||
+          gFlipLeft !== lastGuestSent.flipLeft ||
+          gFlipRight !== lastGuestSent.flipRight;
         if (gSmash || changed || netSyncAcc >= 0.032) {
           netSyncAcc = 0;
-          lastGuestSent = { up: gUp, down: gDown };
-          onSendGuestInput(gUp, gDown, gSmash);
+          lastGuestSent = { up: gUp, down: gDown, flipLeft: gFlipLeft, flipRight: gFlipRight };
+          onSendGuestInput(gUp, gDown, gSmash, gFlipLeft, gFlipRight);
         }
 
         // Apply incoming authoritative snapshot from Host
         if (pendingSnapshotRef.current) {
           const { snapshot, gameState: hostState } = pendingSnapshotRef.current;
           pendingSnapshotRef.current = null;
+          const prevPhase = world.pinballPhase;
           applyWorldSnapshot(world, snapshot);
+          if (prevPhase === 'NONE' && world.pinballPhase === 'ENTERING') {
+            soundFX.playPinballStart();
+          }
 
           if (hostState !== gameStateRef.current) {
             onSetGameState(hostState);
@@ -311,16 +377,42 @@ export function GameCanvasView({
         }
       } else if (gameStateRef.current === 'PLAYING') {
         const remoteP2 = remoteGuestInputRef.current;
+        const isPinball = world.pinballPhase !== 'NONE';
         const p1Smash =
-          keySmashRef.current.p1 || touchHoldRef.current.smash || gp.p1Smash;
+          keySmashRef.current.p1 ||
+          (isPinball && (keys.has('Space') || touchHoldRef.current.smashHold)) ||
+          touchHoldRef.current.smash ||
+          gp.p1Smash;
         const p2Smash = isOnline
           ? remoteP2.smash
-          : keySmashRef.current.p2 || gp.p2Smash;
+          : keySmashRef.current.p2 || (isPinball && keys.has('Enter')) || gp.p2Smash;
+
+        const p1FlipLeft =
+          keys.has('KeyA') ||
+          keys.has('KeyW') ||
+          mouseButtonsRef.current.left ||
+          touchHoldRef.current.up ||
+          gp.p1FlipLeft;
+        const p1FlipRight =
+          keys.has('KeyD') ||
+          keys.has('KeyS') ||
+          mouseButtonsRef.current.right ||
+          touchHoldRef.current.down ||
+          gp.p1FlipRight;
+
+        const p2FlipLeft = isOnline
+          ? remoteP2.flipLeft
+          : keys.has('ArrowLeft') || keys.has('KeyI') || gp.p2FlipLeft;
+        const p2FlipRight = isOnline
+          ? remoteP2.flipRight
+          : keys.has('ArrowRight') || keys.has('KeyK') || gp.p2FlipRight;
 
         const input: InputState = {
           p1Up: keys.has('KeyW') || touchHoldRef.current.up || gp.p1Up,
           p1Down: keys.has('KeyS') || touchHoldRef.current.down || gp.p1Down,
           p1Smash,
+          p1FlipLeft,
+          p1FlipRight,
           p2Up: isOnline
             ? remoteP2.up
             : keys.has('ArrowUp') || keys.has('KeyI') || gp.p2Up,
@@ -328,6 +420,8 @@ export function GameCanvasView({
             ? remoteP2.down
             : keys.has('ArrowDown') || keys.has('KeyK') || gp.p2Down,
           p2Smash,
+          p2FlipLeft,
+          p2FlipRight,
           pointerY: pointerYRef.current,
         };
 
@@ -461,7 +555,13 @@ export function GameCanvasView({
         </div>
 
         <div className="font-mono-tabular flex flex-wrap items-center gap-3 text-xs text-slate-300">
-          <span>Rali: {hud.currentRally}</span>
+          {hud.pinballPhase !== 'NONE' ? (
+            <span className="font-semibold text-purple-300">
+              DISPUTA PINBALL
+            </span>
+          ) : (
+            <span>Rali: {hud.currentRally}</span>
+          )}
           <span aria-hidden="true" className="text-slate-600">·</span>
           <span>Máx: {hud.maxSpeedKmh} km/h</span>
           <span aria-hidden="true" className="text-slate-600">·</span>
@@ -492,7 +592,11 @@ export function GameCanvasView({
       {/* Arena Controls Strip */}
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex flex-wrap items-center gap-3 text-slate-400">
-          {isOnline ? (
+          {hud.pinballPhase !== 'NONE' ? (
+            <span className="text-purple-300">
+              Pinball: Botão Esq./Dir. Mouse · A/D · LB+LT / RB+RT
+            </span>
+          ) : isOnline ? (
             <span className="font-mono-tabular flex items-center gap-1.5 text-cyan-300">
               <Globe className="h-3.5 w-3.5" />
               <span>
@@ -602,6 +706,19 @@ export function GameCanvasView({
           ref={canvasRef}
           width={COURT_WIDTH}
           height={COURT_HEIGHT}
+          onContextMenu={(e) => e.preventDefault()}
+          onMouseDown={(e) => {
+            if (e.button === 0) mouseButtonsRef.current.left = true;
+            if (e.button === 2) mouseButtonsRef.current.right = true;
+            if (
+              gameState === 'PLAYING' &&
+              config.mouseControlP1 &&
+              worldRef.current.pinballPhase === 'NONE' &&
+              e.button === 0
+            ) {
+              touchHoldRef.current.smash = true;
+            }
+          }}
           onMouseMove={(e) => handlePointerMove(e.clientY)}
           onMouseLeave={() => {
             pointerYRef.current = null;
@@ -609,11 +726,6 @@ export function GameCanvasView({
           onTouchMove={(e) => {
             if (e.touches[0]) {
               handlePointerMove(e.touches[0].clientY);
-            }
-          }}
-          onClick={() => {
-            if (gameState === 'PLAYING' && config.mouseControlP1) {
-              touchHoldRef.current.smash = true;
             }
           }}
           className="block aspect-video w-full touch-none select-none cursor-crosshair"
@@ -768,18 +880,30 @@ export function GameCanvasView({
           className="flex min-h-[48px] items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 text-sm font-semibold text-slate-200 active:bg-slate-800"
         >
           <ChevronUp className="h-4 w-4" />
-          <span>Subir</span>
+          <span>{hud.pinballPhase !== 'NONE' ? 'Palheta Esq.' : 'Subir'}</span>
         </button>
 
         <button
           type="button"
+          onTouchStart={() => {
+            touchHoldRef.current.smashHold = true;
+          }}
+          onTouchEnd={() => {
+            touchHoldRef.current.smashHold = false;
+          }}
+          onMouseDown={() => {
+            touchHoldRef.current.smashHold = true;
+          }}
+          onMouseUp={() => {
+            touchHoldRef.current.smashHold = false;
+          }}
           onClick={() => {
             touchHoldRef.current.smash = true;
           }}
           className="flex min-h-[48px] items-center justify-center gap-1.5 rounded-lg border border-amber-500/60 bg-amber-500/15 text-sm font-bold text-amber-300 active:bg-amber-500/25"
         >
           <Zap className="h-4 w-4" />
-          <span>Smash</span>
+          <span>{hud.pinballPhase !== 'NONE' ? 'Ambas' : 'Smash'}</span>
         </button>
 
         <button
@@ -799,7 +923,7 @@ export function GameCanvasView({
           className="flex min-h-[48px] items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 text-sm font-semibold text-slate-200 active:bg-slate-800"
         >
           <ChevronDown className="h-4 w-4" />
-          <span>Descer</span>
+          <span>{hud.pinballPhase !== 'NONE' ? 'Palheta Dir.' : 'Descer'}</span>
         </button>
       </div>
     </section>

@@ -94,6 +94,33 @@ class SoundFX {
     this.tone(540, 0.1, 'triangle', 0.14, 1140);
   }
 
+  public playPinballStart(): void {
+    const melody: Array<[number, number, number]> = [
+      [392.0, 0, 0.09],
+      [493.88, 90, 0.09],
+      [587.33, 180, 0.09],
+      [783.99, 270, 0.12],
+      [659.25, 400, 0.09],
+      [783.99, 500, 0.09],
+      [987.77, 600, 0.11],
+      [1174.66, 720, 0.24],
+    ];
+    for (const [freq, delay, dur] of melody) {
+      setTimeout(() => {
+        this.tone(freq, dur, 'triangle', 0.16);
+        this.tone(freq * 0.5, dur, 'sine', 0.08);
+      }, delay);
+    }
+  }
+
+  public playFlipper(): void {
+    this.tone(180, 0.045, 'square', 0.1, 310);
+  }
+
+  public playBumperHit(): void {
+    this.tone(740, 0.09, 'sine', 0.15, 1180);
+  }
+
   public playScore(isPlayer1: boolean): void {
     if (isPlayer1) {
       this.tone(440, 0.11, 'triangle', 0.16, 587);

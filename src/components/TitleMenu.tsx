@@ -131,9 +131,13 @@ export function TitleMenu({
       p1Up: false,
       p1Down: false,
       p1Smash: false,
+      p1FlipLeft: false,
+      p1FlipRight: false,
       p2Up: false,
       p2Down: false,
       p2Smash: false,
+      p2FlipLeft: false,
+      p2FlipRight: false,
       pointerY: null,
     };
 

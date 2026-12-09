@@ -71,10 +71,18 @@ export default function App() {
   const [onlineLatencyMs, setOnlineLatencyMs] = useState<number | null>(null);
 
   const sessionRef = useRef<OnlinePeerSession | null>(null);
-  const remoteGuestInputRef = useRef<{ up: boolean; down: boolean; smash: boolean }>({
+  const remoteGuestInputRef = useRef<{
+    up: boolean;
+    down: boolean;
+    smash: boolean;
+    flipLeft: boolean;
+    flipRight: boolean;
+  }>({
     up: false,
     down: false,
     smash: false,
+    flipLeft: false,
+    flipRight: false,
   });
   const pendingSnapshotRef = useRef<{
     snapshot: WorldSnapshot;
@@ -143,6 +151,8 @@ export default function App() {
           if (packet.type === 'GUEST_INPUT') {
             remoteGuestInputRef.current.up = packet.up;
             remoteGuestInputRef.current.down = packet.down;
+            remoteGuestInputRef.current.flipLeft = packet.flipLeft;
+            remoteGuestInputRef.current.flipRight = packet.flipRight;
             if (packet.smash) {
               remoteGuestInputRef.current.smash = true;
             }
@@ -231,8 +241,21 @@ export default function App() {
   );
 
   const handleSendGuestInput = useCallback(
-    (up: boolean, down: boolean, smash: boolean) => {
-      sessionRef.current?.send({ type: 'GUEST_INPUT', up, down, smash });
+    (
+      up: boolean,
+      down: boolean,
+      smash: boolean,
+      flipLeft: boolean,
+      flipRight: boolean
+    ) => {
+      sessionRef.current?.send({
+        type: 'GUEST_INPUT',
+        up,
+        down,
+        smash,
+        flipLeft,
+        flipRight,
+      });
     },
     []
   );

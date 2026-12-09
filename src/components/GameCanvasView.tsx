@@ -676,7 +676,8 @@ export function GameCanvasView({
             </span>
           ) : hud.pinballActive ? (
             <span className="text-slate-100 font-medium">
-              Pinball: Rebata nos bumpers centrais e marque gols (+250 pts)!
+              Pinball: W (Pá Sup.) · S (Pá Inf.) · Espaço (Ambas) — derrube no buraco rival!
+              {config.mode === 'LOCAL_2P' ? ' | J2: ↑ / ↓ / Enter' : ''}
             </span>
           ) : hud.tetrisActive ? (
             <span className="text-purple-300 font-medium">

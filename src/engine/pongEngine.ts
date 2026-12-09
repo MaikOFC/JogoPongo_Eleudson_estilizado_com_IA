@@ -19,9 +19,10 @@ import {
 } from './tetrisEngine';
 import {
   applyPinballSnapshot,
-  collideBallWithPinballBumpers,
+  collideBallWithPinballTable,
   createPinballModeState,
   extractPinballSnapshot,
+  PINBALL_MAX_SPEED,
   stepPinballMode,
 } from './pinballEngine';
 import {
@@ -166,8 +167,7 @@ export function createInitialWorld(
   if (testMode === 'PINBALL_MODE') {
     world.pinball = createPinballModeState();
     world.pinballTriggeredCount = 1;
-    world.serveTimer = 0.25;
-    world.balls.push(createBall(world.nextEntityId++, dir === 1 ? -1 : 1, BALL_BASE_SPEED));
+    world.serveTimer = 0.45;
   } else if (testMode === 'TETRIS_DUEL') {
     world.tetris = createTetrisDuelState();
     world.tetrisTriggeredCount = 1;
@@ -634,28 +634,37 @@ function applyPowerUp(
     }
     return;
   } else if (orb.type === 'WALL_PET') {
-    const wallH = (COURT_HEIGHT - COURT_PADDING * 2) / 3;
+    const totalWallH = (COURT_HEIGHT - COURT_PADDING * 2) / 3;
+    const segmentH = totalWallH / 2;
     const wallW = 18;
     const wallX =
       receiver === 1 ? COURT_PADDING + 6 : COURT_WIDTH - COURT_PADDING - 6 - wallW;
-    const wallY = COURT_HEIGHT / 2 - wallH / 2;
-    const existing = world.wallBarriers.find((w) => w.side === receiver);
-    if (existing) {
-      existing.timer = 7.0;
-      existing.duration = 7.0;
-      existing.hitFlash = 1;
-    } else {
-      world.wallBarriers.push({
+    const topWallY = COURT_PADDING;
+    const bottomWallY = COURT_HEIGHT - COURT_PADDING - segmentH;
+
+    world.wallBarriers = world.wallBarriers.filter((w) => w.side !== receiver);
+    world.wallBarriers.push(
+      {
         side: receiver,
         x: wallX,
-        y: wallY,
+        y: topWallY,
         width: wallW,
-        height: wallH,
+        height: segmentH,
         timer: 7.0,
         duration: 7.0,
-        hitFlash: 0,
-      });
-    }
+        hitFlash: 0.4,
+      },
+      {
+        side: receiver,
+        x: wallX,
+        y: bottomWallY,
+        width: wallW,
+        height: segmentH,
+        timer: 7.0,
+        duration: 7.0,
+        hitFlash: 0.4,
+      }
+    );
     spawnParticles(world, orb.x, orb.y, meta.color, 20, 1.2);
     addCallout(world, orb.x, orb.y - 14, meta.label, meta.color);
     if (!silent) {
@@ -676,14 +685,16 @@ function applyPowerUp(
     world.pinball = createPinballModeState();
     world.pinballTriggeredCount += 1;
     world.orbs = [];
+    world.lilyPads = [];
+    world.wallBarriers = [];
+    world.p1.pet.holdingBallId = null;
+    world.p2.pet.holdingBallId = null;
+    world.serveTimer = 0.5;
     world.shakeTimer = 0.2;
     world.shakeIntensity = 6;
-    // Launch a second ball for exciting pinball bumper action
-    if (world.balls.length < 2) {
-      const extra = createBall(world.nextEntityId++, receiver === 1 ? 1 : -1, Math.max(BALL_BASE_SPEED, ball.speed * 0.95));
-      extra.lastHitBy = receiver;
-      world.balls.push(extra);
-    }
+    world.balls = [
+      createBall(world.nextEntityId++, receiver === 1 ? 1 : -1, BALL_BASE_SPEED),
+    ];
     spawnParticles(world, orb.x, orb.y, '#FFFFFF', 28, 1.35);
     addCallout(world, orb.x, orb.y - 16, meta.label, meta.color);
     soundFX.playPinballStart();
@@ -887,9 +898,16 @@ export function stepWorld(
     return { matchEnded: false };
   }
 
-  // If Pinball Mode overlay is active, tick bumper flashes & 18s timer alongside Pong physics
+  // If Pinball Mode is active, step flippers, zero-G meteors & hole-duel timer
   if (world.pinball && !attractMode) {
-    const { completed, winner } = stepPinballMode(world.pinball, dt);
+    const { completed, winner } = stepPinballMode(
+      world.pinball,
+      config,
+      input,
+      world.balls,
+      dt,
+      attractMode
+    );
     if (completed) {
       if (config.mode === 'SURVIVAL') {
         if (winner === 1) {
@@ -944,50 +962,51 @@ export function stepWorld(
     }
   }
 
-  // Update P1 Paddle
-  if (attractMode) {
-    updateCpuPaddle(world.p1, world.balls, 'TACTICAL', dt, true);
-    updatePaddleTimers(world.p1, dt, false);
-  } else {
-    if (config.mouseControlP1 && input.pointerY !== null) {
-      const targetTop = input.pointerY - world.p1.height / 2;
-      const prevY = world.p1.y;
-      const diff = targetTop - prevY;
-      const maxMove = PADDLE_SPEED * 1.2 * dt;
-      world.p1.y += Math.sign(diff) * Math.min(Math.abs(diff), maxMove);
-      world.p1.vy = (world.p1.y - prevY) / Math.max(dt, 0.001);
+  // Update Paddles & Pets (skip standard Pong paddles while Pinball flippers guard the sides)
+  if (!world.pinball) {
+    if (attractMode) {
+      updateCpuPaddle(world.p1, world.balls, 'TACTICAL', dt, true);
+      updatePaddleTimers(world.p1, dt, false);
     } else {
-      let dir1 = 0;
-      if (input.p1Up) dir1 -= 1;
-      if (input.p1Down) dir1 += 1;
-      world.p1.vy = dir1 * PADDLE_SPEED;
-      world.p1.y += world.p1.vy * dt;
+      if (config.mouseControlP1 && input.pointerY !== null) {
+        const targetTop = input.pointerY - world.p1.height / 2;
+        const prevY = world.p1.y;
+        const diff = targetTop - prevY;
+        const maxMove = PADDLE_SPEED * 1.2 * dt;
+        world.p1.y += Math.sign(diff) * Math.min(Math.abs(diff), maxMove);
+        world.p1.vy = (world.p1.y - prevY) / Math.max(dt, 0.001);
+      } else {
+        let dir1 = 0;
+        if (input.p1Up) dir1 -= 1;
+        if (input.p1Down) dir1 += 1;
+        world.p1.vy = dir1 * PADDLE_SPEED;
+        world.p1.y += world.p1.vy * dt;
+      }
+      clampPaddle(world.p1);
+      updatePaddleTimers(world.p1, dt, input.p1Smash);
     }
-    clampPaddle(world.p1);
-    updatePaddleTimers(world.p1, dt, input.p1Smash);
-  }
 
-  // Update P2 Paddle
-  if (attractMode || config.mode === 'CPU' || config.mode === 'SURVIVAL') {
-    const cpuDiff: Difficulty =
-      config.mode === 'SURVIVAL' ? 'TACTICAL' : attractMode ? 'TACTICAL' : config.difficulty;
-    updateCpuPaddle(
-      world.p2,
-      world.balls,
-      cpuDiff,
-      dt,
-      false,
-      world.stats.currentRally
-    );
-    updatePaddleTimers(world.p2, dt, false);
-  } else {
-    let dir2 = 0;
-    if (input.p2Up) dir2 -= 1;
-    if (input.p2Down) dir2 += 1;
-    world.p2.vy = dir2 * PADDLE_SPEED;
-    world.p2.y += world.p2.vy * dt;
-    clampPaddle(world.p2);
-    updatePaddleTimers(world.p2, dt, input.p2Smash);
+    if (attractMode || config.mode === 'CPU' || config.mode === 'SURVIVAL') {
+      const cpuDiff: Difficulty =
+        config.mode === 'SURVIVAL' ? 'TACTICAL' : attractMode ? 'TACTICAL' : config.difficulty;
+      updateCpuPaddle(
+        world.p2,
+        world.balls,
+        cpuDiff,
+        dt,
+        false,
+        world.stats.currentRally
+      );
+      updatePaddleTimers(world.p2, dt, false);
+    } else {
+      let dir2 = 0;
+      if (input.p2Up) dir2 -= 1;
+      if (input.p2Down) dir2 += 1;
+      world.p2.vy = dir2 * PADDLE_SPEED;
+      world.p2.y += world.p2.vy * dt;
+      clampPaddle(world.p2);
+      updatePaddleTimers(world.p2, dt, input.p2Smash);
+    }
   }
 
   if (world.serveTimer > 0) {
@@ -995,9 +1014,11 @@ export function stepWorld(
     return { matchEnded: false };
   }
 
-  // Update Guardian Pets
-  updateGuardianPet(world, world.p1, 1, dt, attractMode);
-  updateGuardianPet(world, world.p2, 2, dt, attractMode);
+  // Update Guardian Pets (only outside Pinball Mode)
+  if (!world.pinball) {
+    updateGuardianPet(world, world.p1, 1, dt, attractMode);
+    updateGuardianPet(world, world.p2, 2, dt, attractMode);
+  }
 
   // Spawn Power-up Orbs (pause spawning while Pinball mode is active)
   if (!attractMode && config.powerUpsEnabled && !world.pinball && world.orbs.length < 2) {
@@ -1083,16 +1104,27 @@ export function stepWorld(
         if (!attractMode) soundFX.playWallBounce();
       }
 
-      // Pinball Bumper Collisions
+      // Pinball Table Collisions (rails, catapult flippers & zero-G meteors)
       if (world.pinball) {
-        const bumperHit = collideBallWithPinballBumpers(
+        const tableHit = collideBallWithPinballTable(
           world.pinball,
           ball,
-          BALL_TURBO_MAX_SPEED,
+          PINBALL_MAX_SPEED,
           attractMode
         );
-        if (bumperHit) {
-          spawnParticles(world, bumperHit.hitX, bumperHit.hitY, bumperHit.color, 12, 1.15);
+        if (tableHit) {
+          spawnParticles(
+            world,
+            tableHit.hitX,
+            tableHit.hitY,
+            tableHit.color,
+            tableHit.kind === 'FLIPPER' ? 14 : 10,
+            tableHit.kind === 'FLIPPER' ? 1.25 : 1.05
+          );
+          if (tableHit.kind === 'FLIPPER') {
+            world.shakeTimer = 0.08;
+            world.shakeIntensity = 3.5;
+          }
           const kmh = Math.round(ball.speed * 0.18);
           world.stats.maxSpeedKmh = Math.max(world.stats.maxSpeedKmh, kmh);
         }
@@ -1142,8 +1174,9 @@ export function stepWorld(
         }
       }
 
-      // Paddle 1 Collision
+      // Paddle 1 Collision (disabled in Pinball Mode where flippers defend the holes)
       if (
+        !world.pinball &&
         ball.vx < 0 &&
         ball.x - ball.radius <= world.p1.x + world.p1.width &&
         ball.x + ball.radius >= world.p1.x &&
@@ -1197,8 +1230,9 @@ export function stepWorld(
         }
       }
 
-      // Paddle 2 Collision
+      // Paddle 2 Collision (disabled in Pinball Mode)
       if (
+        !world.pinball &&
         ball.vx > 0 &&
         ball.x + ball.radius >= world.p2.x &&
         ball.x - ball.radius <= world.p2.x + world.p2.width &&
@@ -1249,15 +1283,32 @@ export function stepWorld(
         }
       }
 
-      // Angry Concrete Wall Barrier Check (protects 1/3 of ally's wall for 7s)
+      // Angry Concrete Wall Barrier Check (protects top & bottom extremities, leaving a middle passage, for 7s)
       for (const wall of world.wallBarriers) {
-        if (
-          ball.x + ball.radius >= wall.x &&
-          ball.x - ball.radius <= wall.x + wall.width &&
-          ball.y + ball.radius >= wall.y &&
-          ball.y - ball.radius <= wall.y + wall.height
-        ) {
-          if (wall.side === 1 && ball.vx < 0) {
+        const closestX = Math.max(wall.x, Math.min(ball.x, wall.x + wall.width));
+        const closestY = Math.max(wall.y, Math.min(ball.y, wall.y + wall.height));
+        const dx = ball.x - closestX;
+        const dy = ball.y - closestY;
+        const distSq = dx * dx + dy * dy;
+
+        if (distSq <= ball.radius * ball.radius) {
+          const hitTopOrBottomEdge =
+            Math.abs(dy) > Math.abs(dx) &&
+            ball.x >= wall.x - ball.radius * 0.4 &&
+            ball.x <= wall.x + wall.width + ball.radius * 0.4;
+
+          if (hitTopOrBottomEdge) {
+            if (ball.y < wall.y + wall.height / 2) {
+              ball.y = wall.y - ball.radius - 0.5;
+              ball.vy = -Math.abs(ball.vy);
+            } else {
+              ball.y = wall.y + wall.height + ball.radius + 0.5;
+              ball.vy = Math.abs(ball.vy);
+            }
+            wall.hitFlash = 1;
+            spawnParticles(world, ball.x, ball.y, '#94A3B8', 14, 1.0);
+            if (!attractMode) soundFX.playConcreteWallHit();
+          } else if (wall.side === 1 && ball.vx < 0) {
             ball.x = wall.x + wall.width + ball.radius;
             ball.vx = Math.abs(ball.vx);
             wall.hitFlash = 1;
@@ -1299,16 +1350,19 @@ export function stepWorld(
         if (!attractMode) soundFX.playShieldSave();
       }
 
-      // Goal Check
-      if (ball.x < COURT_PADDING - ball.radius) {
+      // Goal Check (or Pinball Hole Drain Check)
+      const leftGoalX = world.pinball ? COURT_PADDING + 6 : COURT_PADDING - ball.radius;
+      const rightGoalX = world.pinball ? COURT_WIDTH - COURT_PADDING - 6 : COURT_WIDTH - COURT_PADDING + ball.radius;
+
+      if (ball.x < leftGoalX) {
         ballsToRemove.add(ball.id);
         if (world.pinball) {
-          world.pinball.score2 += 250;
+          world.pinball.score2 += 1;
           if (!attractMode) {
-            addCallout(world, COURT_PADDING + 54, ball.y, '+250 PINBALL!', '#3B82F6');
+            addCallout(world, world.pinball.railX1 + 48, ball.y, 'BURACO! +1', '#3B82F6');
             soundFX.playScore(false);
-            world.shakeTimer = 0.16;
-            world.shakeIntensity = 5;
+            world.shakeTimer = 0.22;
+            world.shakeIntensity = 6.5;
           }
         } else if (!attractMode) {
           if (config.mode === 'SURVIVAL') {
@@ -1323,15 +1377,15 @@ export function stepWorld(
         }
         world.serveDirection = 1;
         break;
-      } else if (ball.x > COURT_WIDTH - COURT_PADDING + ball.radius) {
+      } else if (ball.x > rightGoalX) {
         ballsToRemove.add(ball.id);
         if (world.pinball) {
-          world.pinball.score1 += 250;
+          world.pinball.score1 += 1;
           if (!attractMode) {
-            addCallout(world, COURT_WIDTH - COURT_PADDING - 54, ball.y, '+250 PINBALL!', '#EF4444');
+            addCallout(world, world.pinball.railX2 - 48, ball.y, 'BURACO! +1', '#EF4444');
             soundFX.playScore(true);
-            world.shakeTimer = 0.16;
-            world.shakeIntensity = 5;
+            world.shakeTimer = 0.22;
+            world.shakeIntensity = 6.5;
           }
         } else if (!attractMode) {
           world.stats.score1 += 1;
@@ -1377,7 +1431,7 @@ export function stepWorld(
   // Respawn ball if none left on court
   if (world.balls.length === 0) {
     world.stats.currentRally = 0;
-    world.serveTimer = attractMode || world.pinball ? 0.2 : 0.65;
+    world.serveTimer = attractMode ? 0.2 : world.pinball ? 0.55 : 0.65;
     world.balls.push(createBall(world.nextEntityId++, world.serveDirection, BALL_BASE_SPEED));
   }
 

@@ -70,7 +70,7 @@ export function RulesView({ onBack }: RulesViewProps) {
             <div className="flex items-start justify-between gap-4 border-b border-slate-800/80 pb-2.5">
               <span className="font-semibold text-slate-100">⚪ Modo Pinball</span>
               <span className="text-right text-xs text-slate-400">
-                Orbe de bolinha branca: ativa bumpers de pinball no centro da quadra por 18s (rebatidas e gols somam pontos; vencedor ganha +2 pts).
+                Orbe de bolinha branca: ativa duelo espacial de Pinball com meteoros em gravidade zero e pás laterais. Quem derrubar no buraco rival (até 3 gols ou 22s) ganha +2 pts!
               </span>
             </div>
             <div className="flex items-start justify-between gap-4 border-b border-slate-800/80 pb-2.5">
@@ -100,7 +100,7 @@ export function RulesView({ onBack }: RulesViewProps) {
             <div className="flex items-start justify-between gap-4 border-b border-slate-800/80 pb-2.5">
               <span className="font-semibold text-slate-300">🧱 Muro Raivoso</span>
               <span className="text-right text-xs text-slate-400">
-                Parede de concreto com cara raivosa que protege 1/3 do gol aliado por 7 segundos.
+                Paredes de concreto com cara raivosa que protegem as extremidades (1/3 do gol aliado), deixando uma passagem aberta no meio por 7 segundos.
               </span>
             </div>
             <div className="flex items-start justify-between gap-4 border-b border-slate-800/80 pb-2.5">

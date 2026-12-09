@@ -901,7 +901,7 @@ export function TitleMenu({
                     ⚪ Testar Modo Pinball
                   </div>
                   <div className="text-xs text-slate-400">
-                    Bumpers ativos no centro da quadra + som clássico
+                    Meteoros em gravidade zero + pás defendendo os buracos
                   </div>
                 </div>
                 <Play className="h-4 w-4 shrink-0 text-slate-300" />

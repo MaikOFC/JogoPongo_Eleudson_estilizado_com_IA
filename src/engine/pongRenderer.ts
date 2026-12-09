@@ -6,7 +6,7 @@ import {
   PET_HOLD_DURATION,
 } from './pongEngine';
 import { renderTetrisDuel } from './tetrisRenderer';
-import { renderPinballOverlay } from './pinballRenderer';
+import { renderPinballArenaLayer, renderPinballOverlay } from './pinballRenderer';
 import { renderPacManDuel } from './pacmanRenderer';
 
 const ORB_META: Record<PowerUpType, { color: string; symbol: string; tuiChar: string }> = {
@@ -374,13 +374,13 @@ function drawConcreteWallBarriers(
     ctx.stroke();
     ctx.shadowBlur = 0;
 
-    // Concrete block mortar lines & cracks
+    // Concrete block mortar lines framing the face
     ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
     ctx.lineWidth = 1.5;
-    for (let y = wall.y + 28; y < wall.y + wall.height - 16; y += 34) {
+    for (const offsetY of [14, wall.height - 14]) {
       ctx.beginPath();
-      ctx.moveTo(wall.x + 2, y);
-      ctx.lineTo(wall.x + wall.width - 2, y);
+      ctx.moveTo(wall.x + 2, wall.y + offsetY);
+      ctx.lineTo(wall.x + wall.width - 2, wall.y + offsetY);
       ctx.stroke();
     }
 
@@ -428,7 +428,8 @@ function drawConcreteWallBarriers(
 function drawArcadeCourt(
   ctx: CanvasRenderingContext2D,
   world: WorldState,
-  config: GameConfig
+  config: GameConfig,
+  reduceMotion: boolean
 ): void {
   ctx.fillStyle = '#090E1A';
   ctx.fillRect(0, 0, COURT_WIDTH, COURT_HEIGHT);
@@ -438,36 +439,40 @@ function drawArcadeCourt(
   const innerW = COURT_WIDTH - COURT_PADDING * 2;
   const innerH = COURT_HEIGHT - COURT_PADDING * 2;
 
-  ctx.fillStyle = '#0F172A';
+  ctx.fillStyle = world.pinball ? '#070B14' : '#0F172A';
   ctx.fillRect(innerX, innerY, innerW, innerH);
 
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.05)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let gx = innerX + 60; gx < innerX + innerW; gx += 60) {
-    ctx.moveTo(gx, innerY);
-    ctx.lineTo(gx, innerY + innerH);
-  }
-  for (let gy = innerY + 60; gy < innerY + innerH; gy += 60) {
-    ctx.moveTo(innerX, gy);
-    ctx.lineTo(innerX + innerW, gy);
-  }
-  ctx.stroke();
+  if (!world.pinball) {
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.05)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let gx = innerX + 60; gx < innerX + innerW; gx += 60) {
+      ctx.moveTo(gx, innerY);
+      ctx.lineTo(gx, innerY + innerH);
+    }
+    for (let gy = innerY + 60; gy < innerY + innerH; gy += 60) {
+      ctx.moveTo(innerX, gy);
+      ctx.lineTo(innerX + innerW, gy);
+    }
+    ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(168, 85, 247, 0.25)';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(COURT_WIDTH / 2, COURT_HEIGHT / 2, 58, 0, Math.PI * 2);
-  ctx.stroke();
+    ctx.strokeStyle = 'rgba(168, 85, 247, 0.25)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(COURT_WIDTH / 2, COURT_HEIGHT / 2, 58, 0, Math.PI * 2);
+    ctx.stroke();
 
-  ctx.strokeStyle = 'rgba(168, 85, 247, 0.45)';
-  ctx.lineWidth = 3;
-  ctx.setLineDash([12, 12]);
-  ctx.beginPath();
-  ctx.moveTo(COURT_WIDTH / 2, innerY + 6);
-  ctx.lineTo(COURT_WIDTH / 2, innerY + innerH - 6);
-  ctx.stroke();
-  ctx.setLineDash([]);
+    ctx.strokeStyle = 'rgba(168, 85, 247, 0.45)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([12, 12]);
+    ctx.beginPath();
+    ctx.moveTo(COURT_WIDTH / 2, innerY + 6);
+    ctx.lineTo(COURT_WIDTH / 2, innerY + innerH - 6);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  } else {
+    renderPinballArenaLayer(ctx, world.pinball, reduceMotion);
+  }
 
   ctx.strokeStyle = 'rgba(6, 182, 212, 0.65)';
   ctx.lineWidth = 2;
@@ -657,12 +662,14 @@ function drawArcadeCourt(
   drawLilyPads(ctx, world);
   drawConcreteWallBarriers(ctx, world);
 
-  drawPaddle(world.p1, '#EF4444', '#FCA5A5', 'left');
-  drawPaddle(world.p2, '#3B82F6', '#93C5FD', 'right');
+  if (!world.pinball) {
+    drawPaddle(world.p1, '#EF4444', '#FCA5A5', 'left');
+    drawPaddle(world.p2, '#3B82F6', '#93C5FD', 'right');
 
-  // Guardian Pets
-  drawGuardianPetArcade(ctx, world.p1.pet, 1);
-  drawGuardianPetArcade(ctx, world.p2.pet, 2);
+    // Guardian Pets
+    drawGuardianPetArcade(ctx, world.p1.pet, 1);
+    drawGuardianPetArcade(ctx, world.p2.pet, 2);
+  }
 
   // Subtle transparent rising Shield animation & Perimeter Fire effect
   drawShieldPopups(ctx, world);
@@ -671,6 +678,51 @@ function drawArcadeCourt(
   // Balls & Trails
   for (const ball of world.balls) {
     if (ball.heldByPet !== null) continue;
+
+    if (world.pinball) {
+      // Glossy black steel pinball ("bolinha preta") with crisp metallic rim
+      for (let i = 0; i < ball.trail.length; i++) {
+        const pt = ball.trail[i];
+        const alpha = ((i + 1) / ball.trail.length) * 0.28;
+        const r = ball.radius * ((i + 1) / ball.trail.length) * 0.85;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(148, 163, 184, ${alpha})`;
+        ctx.fill();
+      }
+
+      ctx.save();
+      ctx.shadowColor = 'rgba(226, 232, 240, 0.55)';
+      ctx.shadowBlur = 10;
+      const pinGrad = ctx.createRadialGradient(
+        ball.x - ball.radius * 0.3,
+        ball.y - ball.radius * 0.3,
+        1,
+        ball.x,
+        ball.y,
+        ball.radius
+      );
+      pinGrad.addColorStop(0, '#334155');
+      pinGrad.addColorStop(0.55, '#090D16');
+      pinGrad.addColorStop(1, '#020617');
+
+      ctx.beginPath();
+      ctx.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2);
+      ctx.fillStyle = pinGrad;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = '#CBD5E1';
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(ball.x - 2.6, ball.y - 2.6, ball.radius * 0.32, 0, Math.PI * 2);
+      ctx.fillStyle = '#F8FAFC';
+      ctx.fill();
+      ctx.restore();
+      continue;
+    }
+
     const ballColor = ball.isTurbo ? '#F97316' : ball.isSmash ? '#FEF08A' : '#FACC15';
 
     for (let i = 0; i < ball.trail.length; i++) {
@@ -803,63 +855,65 @@ function drawTuiClassicCourt(
       Math.min(78, Math.round(1 + ((px - COURT_PADDING) / (COURT_WIDTH - COURT_PADDING * 2)) * 77))
     );
 
-  const p1Top = toRow(world.p1.y);
-  const p1Bot = toRow(world.p1.y + world.p1.height);
-  for (let r = p1Top; r <= p1Bot; r++) {
-    putChar(
-      r,
-      3,
-      world.p1.smashActiveTimer > 0 ? '█' : '#',
-      world.p1.smashActiveTimer > 0 ? '#FACC15' : '#EF4444'
-    );
-  }
-
-  const p2Top = toRow(world.p2.y);
-  const p2Bot = toRow(world.p2.y + world.p2.height);
-  for (let r = p2Top; r <= p2Bot; r++) {
-    putChar(
-      r,
-      76,
-      world.p2.smashActiveTimer > 0 ? '█' : '#',
-      world.p2.smashActiveTimer > 0 ? '#FACC15' : '#3B82F6'
-    );
-  }
-
-  // Concrete Wall Barriers in TUI
-  for (const wall of world.wallBarriers) {
-    const topR = toRow(wall.y);
-    const botR = toRow(wall.y + wall.height);
-    const col = wall.side === 1 ? 2 : 77;
-    for (let r = topR; r <= botR; r++) {
-      putChar(r, col, '█', '#94A3B8');
+  if (!world.pinball) {
+    const p1Top = toRow(world.p1.y);
+    const p1Bot = toRow(world.p1.y + world.p1.height);
+    for (let r = p1Top; r <= p1Bot; r++) {
+      putChar(
+        r,
+        3,
+        world.p1.smashActiveTimer > 0 ? '█' : '#',
+        world.p1.smashActiveTimer > 0 ? '#FACC15' : '#EF4444'
+      );
     }
-  }
 
-  // Lily Pads in TUI
-  for (const pad of world.lilyPads) {
-    const r = toRow(pad.y);
-    const c = toCol(pad.x);
-    putChar(r, c - 1, '(', '#4ADE80');
-    putChar(r, c, 'v', '#4ADE80');
-    putChar(r, c + 1, ')', '#4ADE80');
-  }
+    const p2Top = toRow(world.p2.y);
+    const p2Bot = toRow(world.p2.y + world.p2.height);
+    for (let r = p2Top; r <= p2Bot; r++) {
+      putChar(
+        r,
+        76,
+        world.p2.smashActiveTimer > 0 ? '█' : '#',
+        world.p2.smashActiveTimer > 0 ? '#FACC15' : '#3B82F6'
+      );
+    }
 
-  // Guardian Pets in TUI
-  if (world.p1.pet.active) {
-    const r = toRow(world.p1.pet.y);
-    const holding = world.p1.pet.holdingBallId !== null;
-    const c = world.p1.pet.kind === 'FROG' ? '#4ADE80' : '#F472B6';
-    putChar(r, 5, '(', c);
-    putChar(r, 6, holding ? 'O' : world.p1.pet.kind === 'FROG' ? 'F' : 'o', holding ? '#FACC15' : c);
-    putChar(r, 7, ')', c);
-  }
-  if (world.p2.pet.active) {
-    const r = toRow(world.p2.pet.y);
-    const holding = world.p2.pet.holdingBallId !== null;
-    const c = world.p2.pet.kind === 'FROG' ? '#4ADE80' : '#F472B6';
-    putChar(r, 72, '(', c);
-    putChar(r, 73, holding ? 'O' : world.p2.pet.kind === 'FROG' ? 'F' : 'o', holding ? '#FACC15' : c);
-    putChar(r, 74, ')', c);
+    // Concrete Wall Barriers in TUI
+    for (const wall of world.wallBarriers) {
+      const topR = toRow(wall.y);
+      const botR = toRow(wall.y + wall.height);
+      const col = wall.side === 1 ? 2 : 77;
+      for (let r = topR; r <= botR; r++) {
+        putChar(r, col, '█', '#94A3B8');
+      }
+    }
+
+    // Lily Pads in TUI
+    for (const pad of world.lilyPads) {
+      const r = toRow(pad.y);
+      const c = toCol(pad.x);
+      putChar(r, c - 1, '(', '#4ADE80');
+      putChar(r, c, 'v', '#4ADE80');
+      putChar(r, c + 1, ')', '#4ADE80');
+    }
+
+    // Guardian Pets in TUI
+    if (world.p1.pet.active) {
+      const r = toRow(world.p1.pet.y);
+      const holding = world.p1.pet.holdingBallId !== null;
+      const c = world.p1.pet.kind === 'FROG' ? '#4ADE80' : '#F472B6';
+      putChar(r, 5, '(', c);
+      putChar(r, 6, holding ? 'O' : world.p1.pet.kind === 'FROG' ? 'F' : 'o', holding ? '#FACC15' : c);
+      putChar(r, 7, ')', c);
+    }
+    if (world.p2.pet.active) {
+      const r = toRow(world.p2.pet.y);
+      const holding = world.p2.pet.holdingBallId !== null;
+      const c = world.p2.pet.kind === 'FROG' ? '#4ADE80' : '#F472B6';
+      putChar(r, 72, '(', c);
+      putChar(r, 73, holding ? 'O' : world.p2.pet.kind === 'FROG' ? 'F' : 'o', holding ? '#FACC15' : c);
+      putChar(r, 74, ')', c);
+    }
   }
 
   for (const orb of world.orbs) {
@@ -897,7 +951,7 @@ export function renderWorld(
   if (config.theme === 'TUI_CLASSIC') {
     drawTuiClassicCourt(ctx, world, config);
   } else {
-    drawArcadeCourt(ctx, world, config);
+    drawArcadeCourt(ctx, world, config, reduceMotion);
   }
 
   if (world.pinball) {

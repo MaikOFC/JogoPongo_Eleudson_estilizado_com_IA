@@ -408,6 +408,11 @@ class SoundFX {
     this.tone(180, 0.06, 'triangle', 0.14, 90);
   }
 
+  public playPinballFlipper(): void {
+    this.tone(240, 0.05, 'triangle', 0.14, 540);
+    this.tone(620, 0.045, 'square', 0.06, 920);
+  }
+
   private chompToggle = false;
 
   public playPacManChomp(): void {

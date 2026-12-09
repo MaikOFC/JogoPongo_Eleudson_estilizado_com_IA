@@ -87,13 +87,37 @@ export interface TetrisDuelState {
   p2: TetrisPlayerState;
 }
 
-export interface PinballBumper {
+export interface PinballMeteor {
+  id: number;
   x: number;
   y: number;
+  homeX: number;
+  homeY: number;
+  vx: number;
+  vy: number;
   radius: number;
+  angle: number;
+  angularVel: number;
   points: number;
   color: string;
   hitFlash: number;
+  shape: number[];
+  craters: Array<{ ox: number; oy: number; r: number }>;
+}
+
+export interface PinballFlipper {
+  side: 1 | 2;
+  slot: 'TOP' | 'BOTTOM';
+  pivotX: number;
+  pivotY: number;
+  length: number;
+  restAngle: number;
+  activeAngle: number;
+  angle: number;
+  angularVel: number;
+  active: boolean;
+  pulseTimer: number;
+  flash: number;
 }
 
 export interface PinballModeState {
@@ -101,9 +125,15 @@ export interface PinballModeState {
   transitionProgress: number;
   phaseTimer: number;
   timeRemaining: number;
+  suddenDeath: boolean;
   score1: number;
   score2: number;
-  bumpers: PinballBumper[];
+  railX1: number;
+  railX2: number;
+  holeTopY: number;
+  holeBottomY: number;
+  meteors: PinballMeteor[];
+  flippers: PinballFlipper[];
   winner: 1 | 2 | null;
 }
 
@@ -366,9 +396,22 @@ export interface PinballModeSnapshot {
   phase: PinballModeState['phase'];
   transitionProgress: number;
   timeRemaining: number;
+  suddenDeath: boolean;
   score1: number;
   score2: number;
-  bumpers: Array<{ x: number; y: number; radius: number; hitFlash: number; color: string }>;
+  meteors: Array<{
+    x: number;
+    y: number;
+    radius: number;
+    angle: number;
+    hitFlash: number;
+    color: string;
+  }>;
+  flippers: Array<{
+    angle: number;
+    active: boolean;
+    flash: number;
+  }>;
   winner: 1 | 2 | null;
 }
 

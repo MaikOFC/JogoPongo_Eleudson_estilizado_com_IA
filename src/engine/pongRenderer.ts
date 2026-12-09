@@ -5,6 +5,7 @@ import {
   COURT_WIDTH,
   PET_HOLD_DURATION,
 } from './pongEngine';
+import { renderTetrisDuel } from './tetrisRenderer';
 
 const ORB_META: Record<PowerUpType, { color: string; symbol: string; tuiChar: string }> = {
   EXPAND_PADDLE: { color: '#10B981', symbol: '+', tuiChar: '+' },
@@ -12,6 +13,7 @@ const ORB_META: Record<PowerUpType, { color: string; symbol: string; tuiChar: st
   SHIELD: { color: '#06B6D4', symbol: '◈', tuiChar: 'S' },
   TURBO_BALL: { color: '#F97316', symbol: '⚡', tuiChar: '!' },
   GUARDIAN_PET: { color: '#F472B6', symbol: 'P', tuiChar: 'P' },
+  TETRIS_DUEL: { color: '#C084FC', symbol: '▦', tuiChar: 'T' },
 };
 
 function drawGuardianPetArcade(
@@ -212,11 +214,23 @@ function drawArcadeCourt(
     ctx.strokeStyle = meta.color;
     ctx.stroke();
 
-    ctx.fillStyle = meta.color;
-    ctx.font = '700 14px "JetBrains Mono", monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(meta.symbol, orb.x, orb.y + 1);
+    if (orb.type === 'TETRIS_DUEL') {
+      // Draw miniature T-tetromino icon inside orb
+      const b = 5;
+      const ox = orb.x - b * 1.5;
+      const oy = orb.y - b;
+      ctx.fillStyle = meta.color;
+      ctx.fillRect(ox + b, oy, b - 1, b - 1);
+      ctx.fillRect(ox, oy + b, b - 1, b - 1);
+      ctx.fillRect(ox + b, oy + b, b - 1, b - 1);
+      ctx.fillRect(ox + b * 2, oy + b, b - 1, b - 1);
+    } else {
+      ctx.fillStyle = meta.color;
+      ctx.font = '700 14px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(meta.symbol, orb.x, orb.y + 1);
+    }
     ctx.restore();
   }
 
@@ -476,6 +490,10 @@ export function renderWorld(
     drawTuiClassicCourt(ctx, world, config);
   } else {
     drawArcadeCourt(ctx, world, config);
+  }
+
+  if (world.tetris) {
+    renderTetrisDuel(ctx, world.tetris, config, reduceMotion);
   }
 
   ctx.restore();

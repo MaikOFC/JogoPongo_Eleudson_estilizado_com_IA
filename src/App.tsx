@@ -71,10 +71,24 @@ export default function App() {
   const [onlineLatencyMs, setOnlineLatencyMs] = useState<number | null>(null);
 
   const sessionRef = useRef<OnlinePeerSession | null>(null);
-  const remoteGuestInputRef = useRef<{ up: boolean; down: boolean; smash: boolean }>({
+  const remoteGuestInputRef = useRef<{
+    up: boolean;
+    down: boolean;
+    smash: boolean;
+    left: boolean;
+    right: boolean;
+    rotate: boolean;
+    softDrop: boolean;
+    hardDrop: boolean;
+  }>({
     up: false,
     down: false,
     smash: false,
+    left: false,
+    right: false,
+    rotate: false,
+    softDrop: false,
+    hardDrop: false,
   });
   const pendingSnapshotRef = useRef<{
     snapshot: WorldSnapshot;
@@ -143,8 +157,17 @@ export default function App() {
           if (packet.type === 'GUEST_INPUT') {
             remoteGuestInputRef.current.up = packet.up;
             remoteGuestInputRef.current.down = packet.down;
+            remoteGuestInputRef.current.left = Boolean(packet.left);
+            remoteGuestInputRef.current.right = Boolean(packet.right);
+            remoteGuestInputRef.current.softDrop = Boolean(packet.softDrop);
             if (packet.smash) {
               remoteGuestInputRef.current.smash = true;
+            }
+            if (packet.rotate) {
+              remoteGuestInputRef.current.rotate = true;
+            }
+            if (packet.hardDrop) {
+              remoteGuestInputRef.current.hardDrop = true;
             }
           } else if (packet.type === 'CONFIG_SYNC') {
             setConfig((prev) => ({
@@ -231,8 +254,29 @@ export default function App() {
   );
 
   const handleSendGuestInput = useCallback(
-    (up: boolean, down: boolean, smash: boolean) => {
-      sessionRef.current?.send({ type: 'GUEST_INPUT', up, down, smash });
+    (
+      up: boolean,
+      down: boolean,
+      smash: boolean,
+      extra?: {
+        left?: boolean;
+        right?: boolean;
+        rotate?: boolean;
+        softDrop?: boolean;
+        hardDrop?: boolean;
+      }
+    ) => {
+      sessionRef.current?.send({
+        type: 'GUEST_INPUT',
+        up,
+        down,
+        smash,
+        left: extra?.left,
+        right: extra?.right,
+        rotate: extra?.rotate,
+        softDrop: extra?.softDrop,
+        hardDrop: extra?.hardDrop,
+      });
     },
     []
   );

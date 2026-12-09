@@ -68,6 +68,12 @@ export function RulesView({ onBack }: RulesViewProps) {
           </h2>
           <div className="mt-4 space-y-3 text-sm">
             <div className="flex items-start justify-between gap-4 border-b border-slate-800/80 pb-2.5">
+              <span className="font-semibold text-purple-400">▦ Duelo de Tetris</span>
+              <span className="text-right text-xs text-slate-400">
+                Transforma a quadra em uma disputa desafiadora de Tetris (A/D ou ←/→ movem, W/↑ gira, Espaço cai). Quem aguentar mais sem atingir o topo vence (+3 pts)!
+              </span>
+            </div>
+            <div className="flex items-start justify-between gap-4 border-b border-slate-800/80 pb-2.5">
               <span className="font-semibold text-pink-400">P Pet Guardião</span>
               <span className="text-right text-xs text-slate-400">
                 Engole a bola por 1,5s seguindo sua raquete para mirar e cospe em alta velocidade.

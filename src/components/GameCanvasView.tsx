@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Gamepad2,
   Globe,
@@ -9,6 +11,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  RotateCw,
   Terminal,
   Volume2,
   VolumeX,
@@ -34,13 +37,18 @@ import {
   WorldSnapshot,
   WorldState,
 } from '../types/game';
-import { pollGamepadInput } from '../utils/gamepad';
+import { GamepadPrevEdgeState, pollGamepadInput } from '../utils/gamepad';
 import { soundFX } from '../utils/sound';
 
 interface GuestInputState {
   up: boolean;
   down: boolean;
   smash: boolean;
+  left: boolean;
+  right: boolean;
+  rotate: boolean;
+  softDrop: boolean;
+  hardDrop: boolean;
 }
 
 interface GameCanvasViewProps {
@@ -62,7 +70,18 @@ interface GameCanvasViewProps {
   onExitToMenu: () => void;
   onMatchComplete: (stats: MatchStats, winner: 1 | 2) => void;
   onSendSnapshot: (snapshot: WorldSnapshot, state: GameState) => void;
-  onSendGuestInput: (up: boolean, down: boolean, smash: boolean) => void;
+  onSendGuestInput: (
+    up: boolean,
+    down: boolean,
+    smash: boolean,
+    extra?: {
+      left?: boolean;
+      right?: boolean;
+      rotate?: boolean;
+      softDrop?: boolean;
+      hardDrop?: boolean;
+    }
+  ) => void;
   onSendOnlineControl: (action: 'PAUSE' | 'RESUME' | 'RESTART' | 'EXIT') => void;
 }
 
@@ -83,6 +102,7 @@ interface HudSnapshot {
   winner: 1 | 2 | null;
   p1PetHold: number;
   p2PetHold: number;
+  tetrisActive: boolean;
 }
 
 function buildSnapshot(world: WorldState): HudSnapshot {
@@ -103,6 +123,7 @@ function buildSnapshot(world: WorldState): HudSnapshot {
     winner: world.winner,
     p1PetHold: world.p1.pet.holdingBallId !== null ? world.p1.pet.holdTimer : 0,
     p2PetHold: world.p2.pet.holdingBallId !== null ? world.p2.pet.holdTimer : 0,
+    tetrisActive: world.tetris !== null,
   };
 }
 
@@ -129,12 +150,28 @@ export function GameCanvasView({
   const worldRef = useRef<WorldState>(createInitialWorld(config));
   const keysRef = useRef<Set<string>>(new Set());
   const keySmashRef = useRef<{ p1: boolean; p2: boolean }>({ p1: false, p2: false });
-  const padSmashHeldRef = useRef<{ p1: boolean; p2: boolean }>({ p1: false, p2: false });
+  const keyRotateRef = useRef<{ p1: boolean; p2: boolean }>({ p1: false, p2: false });
+  const padSmashHeldRef = useRef<GamepadPrevEdgeState>({
+    p1: false,
+    p2: false,
+    p1Rot: false,
+    p2Rot: false,
+  });
   const pointerYRef = useRef<number | null>(null);
-  const touchHoldRef = useRef<{ up: boolean; down: boolean; smash: boolean }>({
+  const touchHoldRef = useRef<{
+    up: boolean;
+    down: boolean;
+    left: boolean;
+    right: boolean;
+    smash: boolean;
+    rotate: boolean;
+  }>({
     up: false,
     down: false,
+    left: false,
+    right: false,
     smash: false,
+    rotate: false,
   });
 
   const configRef = useRef(config);
@@ -160,8 +197,15 @@ export function GameCanvasView({
     reportedEndRef.current = false;
     pointerYRef.current = null;
     pendingSnapshotRef.current = null;
+    soundFX.stopTetrisMusic();
     setHud(buildSnapshot(worldRef.current));
   }, [matchKey, pendingSnapshotRef]);
+
+  useEffect(() => {
+    return () => {
+      soundFX.stopTetrisMusic();
+    };
+  }, []);
 
   useEffect(() => {
     soundFX.setEnabled(config.soundEnabled);
@@ -169,22 +213,40 @@ export function GameCanvasView({
   }, [config.soundEnabled, config.soundVolume]);
 
   useEffect(() => {
+    if (gameState !== 'PLAYING') {
+      soundFX.stopTetrisMusic();
+    }
+  }, [gameState]);
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const code = e.code;
       const relevant = [
         'KeyW',
+        'KeyA',
         'KeyS',
+        'KeyD',
         'KeyI',
+        'KeyJ',
         'KeyK',
+        'KeyL',
         'ArrowUp',
         'ArrowDown',
+        'ArrowLeft',
+        'ArrowRight',
         'Space',
         'Enter',
         'Escape',
         'KeyP',
       ];
       if (relevant.includes(code)) {
-        if (code === 'ArrowUp' || code === 'ArrowDown' || code === 'Space') {
+        if (
+          code === 'ArrowUp' ||
+          code === 'ArrowDown' ||
+          code === 'ArrowLeft' ||
+          code === 'ArrowRight' ||
+          code === 'Space'
+        ) {
           e.preventDefault();
         }
       }
@@ -206,6 +268,8 @@ export function GameCanvasView({
       if (!e.repeat) {
         if (code === 'Space') keySmashRef.current.p1 = true;
         if (code === 'Enter') keySmashRef.current.p2 = true;
+        if (code === 'KeyW') keyRotateRef.current.p1 = true;
+        if (code === 'ArrowUp' || code === 'KeyI') keyRotateRef.current.p2 = true;
       }
       keysRef.current.add(code);
     };
@@ -238,7 +302,7 @@ export function GameCanvasView({
     let lastTime = performance.now();
     let hudSyncAcc = 0;
     let netSyncAcc = 0;
-    let lastGuestSent = { up: false, down: false };
+    let lastGuestSent = { up: false, down: false, left: false, right: false };
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     const tick = (now: number) => {
@@ -272,6 +336,23 @@ export function GameCanvasView({
           keys.has('KeyK') ||
           touchHoldRef.current.down ||
           gp.p2Down;
+        const gLeft =
+          keys.has('KeyA') ||
+          keys.has('ArrowLeft') ||
+          keys.has('KeyJ') ||
+          touchHoldRef.current.left ||
+          gp.p2Left;
+        const gRight =
+          keys.has('KeyD') ||
+          keys.has('ArrowRight') ||
+          keys.has('KeyL') ||
+          touchHoldRef.current.right ||
+          gp.p2Right;
+        const gRotate =
+          keyRotateRef.current.p1 ||
+          keyRotateRef.current.p2 ||
+          touchHoldRef.current.rotate ||
+          gp.p2Rotate;
         const gSmash =
           keySmashRef.current.p1 ||
           keySmashRef.current.p2 ||
@@ -280,14 +361,27 @@ export function GameCanvasView({
 
         keySmashRef.current.p1 = false;
         keySmashRef.current.p2 = false;
+        keyRotateRef.current.p1 = false;
+        keyRotateRef.current.p2 = false;
         touchHoldRef.current.smash = false;
+        touchHoldRef.current.rotate = false;
 
         netSyncAcc += dt;
-        const changed = gUp !== lastGuestSent.up || gDown !== lastGuestSent.down;
-        if (gSmash || changed || netSyncAcc >= 0.032) {
+        const changed =
+          gUp !== lastGuestSent.up ||
+          gDown !== lastGuestSent.down ||
+          gLeft !== lastGuestSent.left ||
+          gRight !== lastGuestSent.right;
+        if (gSmash || gRotate || changed || netSyncAcc >= 0.032) {
           netSyncAcc = 0;
-          lastGuestSent = { up: gUp, down: gDown };
-          onSendGuestInput(gUp, gDown, gSmash);
+          lastGuestSent = { up: gUp, down: gDown, left: gLeft, right: gRight };
+          onSendGuestInput(gUp, gDown, gSmash, {
+            left: gLeft,
+            right: gRight,
+            rotate: gRotate,
+            softDrop: gDown,
+            hardDrop: gSmash,
+          });
         }
 
         // Apply incoming authoritative snapshot from Host
@@ -311,11 +405,25 @@ export function GameCanvasView({
         }
       } else if (gameStateRef.current === 'PLAYING') {
         const remoteP2 = remoteGuestInputRef.current;
+        const singlePlayer = cfg.mode === 'CPU' || cfg.mode === 'SURVIVAL';
+
         const p1Smash =
-          keySmashRef.current.p1 || touchHoldRef.current.smash || gp.p1Smash;
+          keySmashRef.current.p1 ||
+          (singlePlayer && keySmashRef.current.p2) ||
+          touchHoldRef.current.smash ||
+          gp.p1Smash;
         const p2Smash = isOnline
           ? remoteP2.smash
           : keySmashRef.current.p2 || gp.p2Smash;
+
+        const p1Rotate =
+          keyRotateRef.current.p1 ||
+          (singlePlayer && keyRotateRef.current.p2) ||
+          touchHoldRef.current.rotate ||
+          gp.p1Rotate;
+        const p2Rotate = isOnline
+          ? remoteP2.rotate
+          : keyRotateRef.current.p2 || gp.p2Rotate;
 
         const input: InputState = {
           p1Up: keys.has('KeyW') || touchHoldRef.current.up || gp.p1Up,
@@ -329,13 +437,46 @@ export function GameCanvasView({
             : keys.has('ArrowDown') || keys.has('KeyK') || gp.p2Down,
           p2Smash,
           pointerY: pointerYRef.current,
+          p1Left:
+            keys.has('KeyA') ||
+            (singlePlayer && keys.has('ArrowLeft')) ||
+            touchHoldRef.current.left ||
+            gp.p1Left,
+          p1Right:
+            keys.has('KeyD') ||
+            (singlePlayer && keys.has('ArrowRight')) ||
+            touchHoldRef.current.right ||
+            gp.p1Right,
+          p1Rotate,
+          p1SoftDrop:
+            keys.has('KeyS') ||
+            (singlePlayer && keys.has('ArrowDown')) ||
+            touchHoldRef.current.down ||
+            gp.p1Down,
+          p1HardDrop: p1Smash,
+          p2Left: isOnline
+            ? remoteP2.left
+            : keys.has('ArrowLeft') || keys.has('KeyJ') || gp.p2Left,
+          p2Right: isOnline
+            ? remoteP2.right
+            : keys.has('ArrowRight') || keys.has('KeyL') || gp.p2Right,
+          p2Rotate,
+          p2SoftDrop: isOnline
+            ? remoteP2.softDrop
+            : keys.has('ArrowDown') || keys.has('KeyK') || gp.p2Down,
+          p2HardDrop: isOnline ? remoteP2.hardDrop : p2Smash,
         };
 
         keySmashRef.current.p1 = false;
         keySmashRef.current.p2 = false;
+        keyRotateRef.current.p1 = false;
+        keyRotateRef.current.p2 = false;
         touchHoldRef.current.smash = false;
+        touchHoldRef.current.rotate = false;
         if (isOnline) {
           remoteP2.smash = false;
+          remoteP2.rotate = false;
+          remoteP2.hardDrop = false;
         }
 
         const { matchEnded } = stepWorld(world, cfg, input, dt, false);
@@ -499,6 +640,11 @@ export function GameCanvasView({
                 Sala {onlineRoomCode}
                 {onlineLatencyMs !== null ? ` · ${onlineLatencyMs} ms` : ''}
               </span>
+            </span>
+          ) : hud.tetrisActive ? (
+            <span className="text-purple-300 font-medium">
+              Tetris: A/D Mover · W Girar · S Descer · Espaço Cair
+              {config.mode === 'LOCAL_2P' ? ' | J2: ←/→ · ↑ Girar · ↓ · Enter' : ''}
             </span>
           ) : (
             <span>
@@ -750,58 +896,144 @@ export function GameCanvasView({
       </div>
 
       {/* Mobile / Touch Action Pad */}
-      <div className="mt-4 grid grid-cols-3 gap-3 md:hidden">
-        <button
-          type="button"
-          onTouchStart={() => {
-            touchHoldRef.current.up = true;
-          }}
-          onTouchEnd={() => {
-            touchHoldRef.current.up = false;
-          }}
-          onMouseDown={() => {
-            touchHoldRef.current.up = true;
-          }}
-          onMouseUp={() => {
-            touchHoldRef.current.up = false;
-          }}
-          className="flex min-h-[48px] items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 text-sm font-semibold text-slate-200 active:bg-slate-800"
-        >
-          <ChevronUp className="h-4 w-4" />
-          <span>Subir</span>
-        </button>
+      {hud.tetrisActive ? (
+        <div className="mt-4 grid grid-cols-5 gap-2 md:hidden">
+          <button
+            type="button"
+            onTouchStart={() => {
+              touchHoldRef.current.left = true;
+            }}
+            onTouchEnd={() => {
+              touchHoldRef.current.left = false;
+            }}
+            onMouseDown={() => {
+              touchHoldRef.current.left = true;
+            }}
+            onMouseUp={() => {
+              touchHoldRef.current.left = false;
+            }}
+            aria-label="Mover esquerda"
+            className="flex min-h-[48px] items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-200 active:bg-slate-800"
+          >
+            <ChevronLeft className="h-5 w-5" />
+          </button>
 
-        <button
-          type="button"
-          onClick={() => {
-            touchHoldRef.current.smash = true;
-          }}
-          className="flex min-h-[48px] items-center justify-center gap-1.5 rounded-lg border border-amber-500/60 bg-amber-500/15 text-sm font-bold text-amber-300 active:bg-amber-500/25"
-        >
-          <Zap className="h-4 w-4" />
-          <span>Smash</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => {
+              touchHoldRef.current.rotate = true;
+            }}
+            aria-label="Girar peça"
+            className="flex min-h-[48px] items-center justify-center rounded-lg border border-cyan-500/60 bg-cyan-500/15 text-cyan-300 active:bg-cyan-500/25"
+          >
+            <RotateCw className="h-5 w-5" />
+          </button>
 
-        <button
-          type="button"
-          onTouchStart={() => {
-            touchHoldRef.current.down = true;
-          }}
-          onTouchEnd={() => {
-            touchHoldRef.current.down = false;
-          }}
-          onMouseDown={() => {
-            touchHoldRef.current.down = true;
-          }}
-          onMouseUp={() => {
-            touchHoldRef.current.down = false;
-          }}
-          className="flex min-h-[48px] items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 text-sm font-semibold text-slate-200 active:bg-slate-800"
-        >
-          <ChevronDown className="h-4 w-4" />
-          <span>Descer</span>
-        </button>
-      </div>
+          <button
+            type="button"
+            onTouchStart={() => {
+              touchHoldRef.current.down = true;
+            }}
+            onTouchEnd={() => {
+              touchHoldRef.current.down = false;
+            }}
+            onMouseDown={() => {
+              touchHoldRef.current.down = true;
+            }}
+            onMouseUp={() => {
+              touchHoldRef.current.down = false;
+            }}
+            aria-label="Descer rápido"
+            className="flex min-h-[48px] items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-200 active:bg-slate-800"
+          >
+            <ChevronDown className="h-5 w-5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              touchHoldRef.current.smash = true;
+            }}
+            aria-label="Queda instantânea"
+            className="flex min-h-[48px] items-center justify-center rounded-lg border border-amber-500/60 bg-amber-500/15 text-amber-300 active:bg-amber-500/25"
+          >
+            <Zap className="h-5 w-5" />
+          </button>
+
+          <button
+            type="button"
+            onTouchStart={() => {
+              touchHoldRef.current.right = true;
+            }}
+            onTouchEnd={() => {
+              touchHoldRef.current.right = false;
+            }}
+            onMouseDown={() => {
+              touchHoldRef.current.right = true;
+            }}
+            onMouseUp={() => {
+              touchHoldRef.current.right = false;
+            }}
+            aria-label="Mover direita"
+            className="flex min-h-[48px] items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-200 active:bg-slate-800"
+          >
+            <ChevronRight className="h-5 w-5" />
+          </button>
+        </div>
+      ) : (
+        <div className="mt-4 grid grid-cols-3 gap-3 md:hidden">
+          <button
+            type="button"
+            onTouchStart={() => {
+              touchHoldRef.current.up = true;
+            }}
+            onTouchEnd={() => {
+              touchHoldRef.current.up = false;
+            }}
+            onMouseDown={() => {
+              touchHoldRef.current.up = true;
+            }}
+            onMouseUp={() => {
+              touchHoldRef.current.up = false;
+            }}
+            className="flex min-h-[48px] items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 text-sm font-semibold text-slate-200 active:bg-slate-800"
+          >
+            <ChevronUp className="h-4 w-4" />
+            <span>Subir</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              touchHoldRef.current.smash = true;
+            }}
+            className="flex min-h-[48px] items-center justify-center gap-1.5 rounded-lg border border-amber-500/60 bg-amber-500/15 text-sm font-bold text-amber-300 active:bg-amber-500/25"
+          >
+            <Zap className="h-4 w-4" />
+            <span>Smash</span>
+          </button>
+
+          <button
+            type="button"
+            onTouchStart={() => {
+              touchHoldRef.current.down = true;
+            }}
+            onTouchEnd={() => {
+              touchHoldRef.current.down = false;
+            }}
+            onMouseDown={() => {
+              touchHoldRef.current.down = true;
+            }}
+            onMouseUp={() => {
+              touchHoldRef.current.down = false;
+            }}
+            className="flex min-h-[48px] items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 text-sm font-semibold text-slate-200 active:bg-slate-800"
+          >
+            <ChevronDown className="h-4 w-4" />
+            <span>Descer</span>
+          </button>
+        </div>
+      )}
     </section>
   );
 }

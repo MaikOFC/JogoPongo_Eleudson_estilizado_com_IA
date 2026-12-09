@@ -25,7 +25,57 @@ export type PowerUpType =
   | 'MULTI_BALL'
   | 'SHIELD'
   | 'TURBO_BALL'
-  | 'GUARDIAN_PET';
+  | 'GUARDIAN_PET'
+  | 'TETRIS_DUEL';
+
+export type TetrominoId = 'I' | 'O' | 'T' | 'S' | 'Z' | 'J' | 'L';
+
+export type TetrisCell = TetrominoId | 'G' | null;
+
+export interface TetrisActivePiece {
+  type: TetrominoId;
+  rotation: number;
+  x: number;
+  y: number;
+}
+
+export interface TetrisPlayerState {
+  board: TetrisCell[][];
+  active: TetrisActivePiece | null;
+  next: TetrominoId;
+  bagIndex: number;
+  dropAcc: number;
+  lockTimer: number;
+  lockResets: number;
+  dasDir: -1 | 0 | 1;
+  dasTimer: number;
+  arrTimer: number;
+  softDropAcc: number;
+  pendingGarbage: number;
+  linesCleared: number;
+  combo: number;
+  flashRows: number[];
+  flashTimer: number;
+  toppedOut: boolean;
+  cpuPlan: {
+    targetX: number;
+    targetRot: number;
+    stepTimer: number;
+  } | null;
+}
+
+export interface TetrisDuelState {
+  phase: 'ENTERING' | 'PLAYING' | 'RESULT' | 'EXITING';
+  transitionProgress: number; // 0 to 1
+  phaseTimer: number;
+  bag: TetrominoId[];
+  elapsed: number;
+  level: number;
+  pressureTimer: number;
+  winner: 1 | 2 | null;
+  p1: TetrisPlayerState;
+  p2: TetrisPlayerState;
+}
 
 export type Local2PInput = 'KEYBOARD' | 'GAMEPAD';
 
@@ -143,6 +193,8 @@ export interface WorldState {
   shakeIntensity: number;
   winner: 1 | 2 | null;
   nextEntityId: number;
+  tetris: TetrisDuelState | null;
+  tetrisTriggeredCount: number;
 }
 
 export interface InputState {
@@ -153,6 +205,16 @@ export interface InputState {
   p2Down: boolean;
   p2Smash: boolean;
   pointerY: number | null;
+  p1Left?: boolean;
+  p1Right?: boolean;
+  p1Rotate?: boolean;
+  p1SoftDrop?: boolean;
+  p1HardDrop?: boolean;
+  p2Left?: boolean;
+  p2Right?: boolean;
+  p2Rotate?: boolean;
+  p2SoftDrop?: boolean;
+  p2HardDrop?: boolean;
 }
 
 export interface SavedMatchRecord {
@@ -173,6 +235,29 @@ export interface GamepadStatus {
   count: number;
   names: string[];
   effectiveMode: 'NONE' | 'SINGLE_P1' | 'SPLIT_1P_2P' | 'DUAL_CONTROLLERS';
+}
+
+export interface TetrisPlayerSnapshot {
+  board: TetrisCell[][];
+  active: TetrisActivePiece | null;
+  next: TetrominoId;
+  pendingGarbage: number;
+  linesCleared: number;
+  combo: number;
+  flashRows: number[];
+  toppedOut: boolean;
+}
+
+export interface TetrisDuelSnapshot {
+  phase: TetrisDuelState['phase'];
+  transitionProgress: number;
+  phaseTimer: number;
+  elapsed: number;
+  level: number;
+  pressureTimer: number;
+  winner: 1 | 2 | null;
+  p1: TetrisPlayerSnapshot;
+  p2: TetrisPlayerSnapshot;
 }
 
 export interface WorldSnapshot {
@@ -218,11 +303,22 @@ export interface WorldSnapshot {
   shakeTimer: number;
   shakeIntensity: number;
   winner: 1 | 2 | null;
+  tetris: TetrisDuelSnapshot | null;
 }
 
 export type OnlinePacket =
   | { type: 'CONFIG_SYNC'; config: Pick<GameConfig, 'pointsToWin' | 'powerUpsEnabled' | 'theme'> }
-  | { type: 'GUEST_INPUT'; up: boolean; down: boolean; smash: boolean }
+  | {
+      type: 'GUEST_INPUT';
+      up: boolean;
+      down: boolean;
+      smash: boolean;
+      left?: boolean;
+      right?: boolean;
+      rotate?: boolean;
+      softDrop?: boolean;
+      hardDrop?: boolean;
+    }
   | { type: 'SNAPSHOT'; snapshot: WorldSnapshot; gameState: GameState }
   | { type: 'CONTROL'; action: 'START' | 'PAUSE' | 'RESUME' | 'RESTART' | 'EXIT' }
   | { type: 'PING'; ts: number }

@@ -10,6 +10,12 @@ import {
   WorldState,
 } from '../types/game';
 import { soundFX } from '../utils/sound';
+import {
+  applyTetrisSnapshot,
+  createTetrisDuelState,
+  extractTetrisSnapshot,
+  stepTetrisDuel,
+} from './tetrisEngine';
 
 export const COURT_WIDTH = 960;
 export const COURT_HEIGHT = 540;
@@ -31,6 +37,7 @@ const POWERUP_TYPES: PowerUpType[] = [
   'GUARDIAN_PET',
   'EXPAND_PADDLE',
   'SHIELD',
+  'TETRIS_DUEL',
 ];
 
 const POWERUP_LABELS: Record<PowerUpType, { label: string; color: string }> = {
@@ -39,6 +46,7 @@ const POWERUP_LABELS: Record<PowerUpType, { label: string; color: string }> = {
   SHIELD: { label: 'Escudo', color: '#06B6D4' },
   TURBO_BALL: { label: 'Vel. Extrema!', color: '#F97316' },
   GUARDIAN_PET: { label: 'Pet Guardião!', color: '#F472B6' },
+  TETRIS_DUEL: { label: 'Modo Tetris!', color: '#C084FC' },
 };
 
 function createPaddle(x: number, side: 1 | 2): Paddle {
@@ -114,6 +122,8 @@ export function createInitialWorld(config: GameConfig): WorldState {
     shakeIntensity: 0,
     winner: null,
     nextEntityId: 2,
+    tetris: null,
+    tetrisTriggeredCount: 0,
   };
 }
 
@@ -444,6 +454,16 @@ function applyPowerUp(
     paddle.pet.holdTimer = 0;
     paddle.pet.spitCooldown = 0;
     paddle.pet.y = paddle.y + paddle.height / 2;
+  } else if (orb.type === 'TETRIS_DUEL' && !silent) {
+    world.tetris = createTetrisDuelState();
+    world.tetrisTriggeredCount += 1;
+    world.orbs = [];
+    world.shakeTimer = 0.2;
+    world.shakeIntensity = 6;
+    spawnParticles(world, orb.x, orb.y, meta.color, 28, 1.35);
+    addCallout(world, orb.x, orb.y - 16, meta.label, meta.color);
+    soundFX.playTetrisIntro();
+    return;
   }
 
   spawnParticles(world, orb.x, orb.y, meta.color, 18, 1.15);
@@ -488,6 +508,65 @@ export function stepWorld(
 
   if (!attractMode) {
     world.stats.elapsedSeconds += dt;
+  }
+
+  // If Tetris Duel mode is active, run Tetris Duel until completion
+  if (world.tetris && !attractMode) {
+    const { completed, winner } = stepTetrisDuel(world.tetris, config, input, dt, attractMode);
+    if (completed) {
+      if (config.mode === 'SURVIVAL') {
+        if (winner === 1) {
+          world.stats.survivalPoints += 500;
+          world.stats.lives = Math.min(3, world.stats.lives + 1);
+          addCallout(world, COURT_WIDTH / 2, COURT_HEIGHT / 2 - 20, '+500 PTS & +1 VIDA!', '#10B981');
+          soundFX.playScore(true);
+        } else {
+          world.stats.lives = Math.max(0, world.stats.lives - 1);
+          world.stats.score2 += 1;
+          addCallout(world, COURT_WIDTH / 2, COURT_HEIGHT / 2 - 20, '-1 VIDA!', '#EF4444');
+          soundFX.playScore(false);
+        }
+      } else {
+        if (winner === 1) {
+          world.stats.score1 += 3;
+          addCallout(world, COURT_WIDTH / 2, COURT_HEIGHT / 2 - 20, 'TETRIS J1 +3 PTS!', '#10B981');
+          soundFX.playScore(true);
+        } else if (winner === 2) {
+          world.stats.score2 += 3;
+          addCallout(world, COURT_WIDTH / 2, COURT_HEIGHT / 2 - 20, 'TETRIS +3 PTS!', '#3B82F6');
+          soundFX.playScore(false);
+        }
+      }
+
+      world.tetris = null;
+      world.serveTimer = 0.9;
+      world.orbSpawnTimer = 5.5;
+      // Reset balls cleanly at center for Pong resumption
+      const dir: 1 | -1 = winner === 1 ? 1 : -1;
+      world.serveDirection = dir;
+      world.balls = [createBall(world.nextEntityId++, dir, BALL_BASE_SPEED)];
+      world.p1.pet.holdingBallId = null;
+      world.p2.pet.holdingBallId = null;
+
+      if (config.mode === 'SURVIVAL' && world.stats.lives <= 0) {
+        world.winner = 2;
+        soundFX.playVictory();
+        return { matchEnded: true };
+      }
+      if (config.mode !== 'SURVIVAL') {
+        if (world.stats.score1 >= config.pointsToWin) {
+          world.winner = 1;
+          soundFX.playVictory();
+          return { matchEnded: true };
+        }
+        if (world.stats.score2 >= config.pointsToWin) {
+          world.winner = 2;
+          soundFX.playVictory();
+          return { matchEnded: true };
+        }
+      }
+    }
+    return { matchEnded: false };
   }
 
   // Update P1 Paddle
@@ -549,7 +628,16 @@ export function stepWorld(
   if (!attractMode && config.powerUpsEnabled && world.orbs.length < 2) {
     world.orbSpawnTimer -= dt;
     if (world.orbSpawnTimer <= 0) {
-      const type = POWERUP_TYPES[Math.floor(Math.random() * POWERUP_TYPES.length)];
+      let type: PowerUpType;
+      const hasTetrisOrb = world.orbs.some((o) => o.type === 'TETRIS_DUEL');
+      if (!hasTetrisOrb && world.tetrisTriggeredCount === 0 && world.stats.elapsedSeconds > 3 && Math.random() < 0.5) {
+        type = 'TETRIS_DUEL';
+      } else {
+        const pool = hasTetrisOrb
+          ? POWERUP_TYPES.filter((t) => t !== 'TETRIS_DUEL')
+          : POWERUP_TYPES;
+        type = pool[Math.floor(Math.random() * pool.length)];
+      }
       world.orbs.push({
         id: world.nextEntityId++,
         type,
@@ -862,6 +950,7 @@ export function extractWorldSnapshot(world: WorldState): WorldSnapshot {
     shakeTimer: world.shakeTimer,
     shakeIntensity: world.shakeIntensity,
     winner: world.winner,
+    tetris: world.tetris ? extractTetrisSnapshot(world.tetris) : null,
   };
 }
 
@@ -931,4 +1020,11 @@ export function applyWorldSnapshot(world: WorldState, snap: WorldSnapshot): void
   world.shakeTimer = snap.shakeTimer;
   world.shakeIntensity = snap.shakeIntensity;
   world.winner = snap.winner;
+  const hadTetris = world.tetris !== null;
+  world.tetris = snap.tetris ? applyTetrisSnapshot(snap.tetris) : null;
+  if (!hadTetris && world.tetris) {
+    soundFX.playTetrisIntro();
+  } else if (hadTetris && !world.tetris) {
+    soundFX.stopTetrisMusic();
+  }
 }

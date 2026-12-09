@@ -7,6 +7,9 @@ import {
   ChevronUp,
   Gamepad2,
   Globe,
+  Maximize2,
+  Menu,
+  Minimize2,
   Monitor,
   Pause,
   Play,
@@ -15,6 +18,7 @@ import {
   Terminal,
   Volume2,
   VolumeX,
+  X,
   Zap,
 } from 'lucide-react';
 import {
@@ -200,6 +204,17 @@ export function GameCanvasView({
     names: [],
     effectiveMode: 'NONE',
   });
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const drawerAutoPausedRef = useRef(false);
+
+  useEffect(() => {
+    const syncFullscreen = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    return () => document.removeEventListener('fullscreenchange', syncFullscreen);
+  }, []);
 
   useEffect(() => {
     worldRef.current = createInitialWorld(configRef.current, testModeRef.current);
@@ -588,6 +603,7 @@ export function GameCanvasView({
 
   const handlePauseToggle = () => {
     if (isOnlineGuest) return;
+    drawerAutoPausedRef.current = false;
     const next = gameState === 'PAUSED' ? 'PLAYING' : 'PAUSED';
     onSetGameState(next);
     if (isOnline) {
@@ -596,6 +612,8 @@ export function GameCanvasView({
   };
 
   const handleRestartClick = () => {
+    drawerAutoPausedRef.current = false;
+    setMobileDrawerOpen(false);
     if (isOnline) {
       onSendOnlineControl('RESTART');
     }
@@ -603,16 +621,59 @@ export function GameCanvasView({
   };
 
   const handleExitClick = () => {
+    drawerAutoPausedRef.current = false;
+    setMobileDrawerOpen(false);
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
     if (isOnline) {
       onSendOnlineControl('EXIT');
     }
     onExitToMenu();
   };
 
+  const handleOpenMobileDrawer = () => {
+    if (gameState === 'PLAYING' && !isOnlineGuest) {
+      drawerAutoPausedRef.current = true;
+      onSetGameState('PAUSED');
+      if (isOnline) {
+        onSendOnlineControl('PAUSE');
+      }
+    } else {
+      drawerAutoPausedRef.current = false;
+    }
+    setMobileDrawerOpen(true);
+  };
+
+  const handleCloseMobileDrawer = () => {
+    setMobileDrawerOpen(false);
+    if (drawerAutoPausedRef.current && gameState === 'PAUSED' && !isOnlineGuest) {
+      drawerAutoPausedRef.current = false;
+      onSetGameState('PLAYING');
+      if (isOnline) {
+        onSendOnlineControl('RESUME');
+      }
+    }
+  };
+
+  const handleToggleFullscreen = async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await document.documentElement.requestFullscreen();
+      }
+    } catch {
+      // Ignore fullscreen permission errors inside sandboxed iframes
+    }
+  };
+
+  const volumePercent = Math.round(config.soundVolume * 100);
+
   return (
-    <section className="mx-auto max-w-6xl px-4 py-5 sm:px-6">
-      {/* Unobtrusive Top Match HUD */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-800 bg-[#111A2E] px-4 py-3">
+    <section className="fixed inset-0 z-20 flex flex-col overflow-hidden bg-[#070B12] md:static md:z-auto md:mx-auto md:block md:max-w-6xl md:overflow-visible md:bg-transparent md:px-6 md:py-5">
+      {/* Desktop Top Match HUD (Hidden on Mobile for Clean Fullscreen) */}
+      <div className="mb-3 hidden flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-800 bg-[#111A2E] px-4 py-3 md:flex">
         <div className="flex items-center gap-4">
           <div>
             <div className="text-xs font-semibold text-red-400">
@@ -658,8 +719,8 @@ export function GameCanvasView({
         </div>
       </div>
 
-      {/* Arena Controls Strip */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+      {/* Desktop Arena Controls Strip (Hidden on Mobile) */}
+      <div className="mb-3 hidden flex-wrap items-center justify-between gap-3 text-xs md:flex">
         <div className="flex flex-wrap items-center gap-3 text-slate-400">
           {isOnline ? (
             <span className="font-mono-tabular flex items-center gap-1.5 text-cyan-300">
@@ -786,8 +847,32 @@ export function GameCanvasView({
         </div>
       </div>
 
-      {/* Main Canvas Stage */}
-      <div className="relative overflow-hidden rounded-xl border border-slate-800 bg-[#070B12]">
+      {/* Main Canvas Stage (Fullscreen on Mobile, Framed 16:9 on Desktop) */}
+      <div className="relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden bg-[#070B12] md:block md:flex-none md:rounded-xl md:border md:border-slate-800">
+        {/* Minimal Floating Mobile Header: Sidebar Trigger + Quiet Score */}
+        <button
+          type="button"
+          onClick={handleOpenMobileDrawer}
+          aria-label="Abrir opções e configurações"
+          className="absolute left-2.5 top-2.5 z-30 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-slate-700/70 bg-slate-900/75 text-slate-100 backdrop-blur-md transition-transform active:scale-95 md:hidden"
+        >
+          <Menu className="h-5 w-5" />
+        </button>
+
+        <div className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2 md:hidden">
+          <div className="font-mono-tabular flex items-center gap-2 rounded-lg bg-slate-950/55 px-3 py-1 text-xs font-bold text-slate-100 backdrop-blur-xs">
+            <span className="text-red-400">
+              {config.mode === 'SURVIVAL' ? `${hud.survivalPoints} pts` : hud.score1}
+            </span>
+            <span aria-hidden="true" className="text-slate-500">
+              ·
+            </span>
+            <span className="text-blue-400">
+              {config.mode === 'SURVIVAL' ? `${hud.lives}V` : hud.score2}
+            </span>
+          </div>
+        </div>
+
         <canvas
           ref={canvasRef}
           width={COURT_WIDTH}
@@ -796,17 +881,25 @@ export function GameCanvasView({
           onMouseLeave={() => {
             pointerYRef.current = null;
           }}
+          onTouchStart={(e) => {
+            if (e.touches[0]) {
+              handlePointerMove(e.touches[0].clientY);
+            }
+          }}
           onTouchMove={(e) => {
             if (e.touches[0]) {
               handlePointerMove(e.touches[0].clientY);
             }
+          }}
+          onTouchEnd={() => {
+            pointerYRef.current = null;
           }}
           onClick={() => {
             if (gameState === 'PLAYING' && config.mouseControlP1) {
               touchHoldRef.current.smash = true;
             }
           }}
-          className="block aspect-video w-full touch-none select-none cursor-crosshair"
+          className="block aspect-video max-h-full max-w-full cursor-crosshair touch-none select-none md:h-auto md:w-full"
         />
 
         {/* Online Disconnected Overlay */}
@@ -830,8 +923,8 @@ export function GameCanvasView({
           </div>
         )}
 
-        {/* Pause Overlay */}
-        {!onlineDisconnected && gameState === 'PAUSED' && (
+        {/* Pause Overlay (hidden while mobile sidebar drawer is open) */}
+        {!mobileDrawerOpen && !onlineDisconnected && gameState === 'PAUSED' && (
           <div className="absolute inset-0 flex items-center justify-center bg-slate-950/80 backdrop-blur-xs p-4">
             <div className="w-full max-w-sm rounded-xl border border-slate-700 bg-[#111A2E] p-6 text-center">
               <h2 className="font-display text-3xl font-bold text-slate-100">
@@ -941,7 +1034,7 @@ export function GameCanvasView({
 
       {/* Mobile / Touch Action Pad */}
       {hud.pacmanActive ? (
-        <div className="mt-4 grid grid-cols-4 gap-2 md:hidden">
+        <div className="grid shrink-0 grid-cols-4 gap-2 bg-[#070B12]/95 px-3 pt-1.5 pb-[max(0.6rem,env(safe-area-inset-bottom))] md:hidden">
           <button
             type="button"
             onTouchStart={() => {
@@ -960,7 +1053,7 @@ export function GameCanvasView({
               touchHoldRef.current.left = false;
             }}
             aria-label="Mover esquerda"
-            className="flex min-h-[48px] items-center justify-center rounded-lg border border-yellow-500/50 bg-slate-900 text-yellow-300 active:bg-slate-800"
+            className="flex min-h-[44px] items-center justify-center rounded-lg border border-yellow-500/50 bg-slate-900 text-yellow-300 active:bg-slate-800"
           >
             <ChevronLeft className="h-5 w-5" />
           </button>
@@ -983,7 +1076,7 @@ export function GameCanvasView({
               touchHoldRef.current.up = false;
             }}
             aria-label="Mover cima"
-            className="flex min-h-[48px] items-center justify-center rounded-lg border border-yellow-500/50 bg-slate-900 text-yellow-300 active:bg-slate-800"
+            className="flex min-h-[44px] items-center justify-center rounded-lg border border-yellow-500/50 bg-slate-900 text-yellow-300 active:bg-slate-800"
           >
             <ChevronUp className="h-5 w-5" />
           </button>
@@ -1006,7 +1099,7 @@ export function GameCanvasView({
               touchHoldRef.current.down = false;
             }}
             aria-label="Mover baixo"
-            className="flex min-h-[48px] items-center justify-center rounded-lg border border-yellow-500/50 bg-slate-900 text-yellow-300 active:bg-slate-800"
+            className="flex min-h-[44px] items-center justify-center rounded-lg border border-yellow-500/50 bg-slate-900 text-yellow-300 active:bg-slate-800"
           >
             <ChevronDown className="h-5 w-5" />
           </button>
@@ -1029,13 +1122,13 @@ export function GameCanvasView({
               touchHoldRef.current.right = false;
             }}
             aria-label="Mover direita"
-            className="flex min-h-[48px] items-center justify-center rounded-lg border border-yellow-500/50 bg-slate-900 text-yellow-300 active:bg-slate-800"
+            className="flex min-h-[44px] items-center justify-center rounded-lg border border-yellow-500/50 bg-slate-900 text-yellow-300 active:bg-slate-800"
           >
             <ChevronRight className="h-5 w-5" />
           </button>
         </div>
       ) : hud.tetrisActive ? (
-        <div className="mt-4 grid grid-cols-5 gap-2 md:hidden">
+        <div className="grid shrink-0 grid-cols-5 gap-2 bg-[#070B12]/95 px-3 pt-1.5 pb-[max(0.6rem,env(safe-area-inset-bottom))] md:hidden">
           <button
             type="button"
             onTouchStart={() => {
@@ -1051,7 +1144,7 @@ export function GameCanvasView({
               touchHoldRef.current.left = false;
             }}
             aria-label="Mover esquerda"
-            className="flex min-h-[48px] items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-200 active:bg-slate-800"
+            className="flex min-h-[44px] items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-200 active:bg-slate-800"
           >
             <ChevronLeft className="h-5 w-5" />
           </button>
@@ -1062,7 +1155,7 @@ export function GameCanvasView({
               touchHoldRef.current.rotate = true;
             }}
             aria-label="Girar peça"
-            className="flex min-h-[48px] items-center justify-center rounded-lg border border-cyan-500/60 bg-cyan-500/15 text-cyan-300 active:bg-cyan-500/25"
+            className="flex min-h-[44px] items-center justify-center rounded-lg border border-cyan-500/60 bg-cyan-500/15 text-cyan-300 active:bg-cyan-500/25"
           >
             <RotateCw className="h-5 w-5" />
           </button>
@@ -1082,7 +1175,7 @@ export function GameCanvasView({
               touchHoldRef.current.down = false;
             }}
             aria-label="Descer rápido"
-            className="flex min-h-[48px] items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-200 active:bg-slate-800"
+            className="flex min-h-[44px] items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-200 active:bg-slate-800"
           >
             <ChevronDown className="h-5 w-5" />
           </button>
@@ -1093,7 +1186,7 @@ export function GameCanvasView({
               touchHoldRef.current.smash = true;
             }}
             aria-label="Queda instantânea"
-            className="flex min-h-[48px] items-center justify-center rounded-lg border border-amber-500/60 bg-amber-500/15 text-amber-300 active:bg-amber-500/25"
+            className="flex min-h-[44px] items-center justify-center rounded-lg border border-amber-500/60 bg-amber-500/15 text-amber-300 active:bg-amber-500/25"
           >
             <Zap className="h-5 w-5" />
           </button>
@@ -1113,31 +1206,36 @@ export function GameCanvasView({
               touchHoldRef.current.right = false;
             }}
             aria-label="Mover direita"
-            className="flex min-h-[48px] items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-200 active:bg-slate-800"
+            className="flex min-h-[44px] items-center justify-center rounded-lg border border-slate-700 bg-slate-900 text-slate-200 active:bg-slate-800"
           >
             <ChevronRight className="h-5 w-5" />
           </button>
         </div>
       ) : (
-        <div className="mt-4 grid grid-cols-3 gap-3 md:hidden">
+        <div className="grid shrink-0 grid-cols-3 gap-2.5 bg-[#070B12]/95 px-3 pt-1.5 pb-[max(0.6rem,env(safe-area-inset-bottom))] md:hidden">
           <button
             type="button"
             onTouchStart={() => {
+              pointerYRef.current = null;
               touchHoldRef.current.up = true;
             }}
             onTouchEnd={() => {
               touchHoldRef.current.up = false;
             }}
+            onTouchCancel={() => {
+              touchHoldRef.current.up = false;
+            }}
             onMouseDown={() => {
+              pointerYRef.current = null;
               touchHoldRef.current.up = true;
             }}
             onMouseUp={() => {
               touchHoldRef.current.up = false;
             }}
-            className="flex min-h-[48px] items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 text-sm font-semibold text-slate-200 active:bg-slate-800"
+            className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 text-sm font-semibold text-slate-200 active:bg-slate-800 whitespace-nowrap"
           >
             <ChevronUp className="h-4 w-4" />
-            <span>Subir</span>
+            <span>{hud.pinballActive ? 'Pá Sup.' : 'Subir'}</span>
           </button>
 
           <button
@@ -1145,33 +1243,301 @@ export function GameCanvasView({
             onClick={() => {
               touchHoldRef.current.smash = true;
             }}
-            className="flex min-h-[48px] items-center justify-center gap-1.5 rounded-lg border border-amber-500/60 bg-amber-500/15 text-sm font-bold text-amber-300 active:bg-amber-500/25"
+            className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-amber-500/60 bg-amber-500/15 text-sm font-bold text-amber-300 active:bg-amber-500/25 whitespace-nowrap"
           >
             <Zap className="h-4 w-4" />
-            <span>Smash</span>
+            <span>{hud.pinballActive ? 'Ambas' : 'Smash'}</span>
           </button>
 
           <button
             type="button"
             onTouchStart={() => {
+              pointerYRef.current = null;
               touchHoldRef.current.down = true;
             }}
             onTouchEnd={() => {
               touchHoldRef.current.down = false;
             }}
+            onTouchCancel={() => {
+              touchHoldRef.current.down = false;
+            }}
             onMouseDown={() => {
+              pointerYRef.current = null;
               touchHoldRef.current.down = true;
             }}
             onMouseUp={() => {
               touchHoldRef.current.down = false;
             }}
-            className="flex min-h-[48px] items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 text-sm font-semibold text-slate-200 active:bg-slate-800"
+            className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 text-sm font-semibold text-slate-200 active:bg-slate-800 whitespace-nowrap"
           >
             <ChevronDown className="h-4 w-4" />
-            <span>Descer</span>
+            <span>{hud.pinballActive ? 'Pá Inf.' : 'Descer'}</span>
           </button>
         </div>
       )}
+
+      {/* Mobile Slide-Out Options & Settings Sidebar Drawer */}
+      <div
+        aria-hidden={!mobileDrawerOpen}
+        className={`fixed inset-0 z-50 md:hidden ${
+          mobileDrawerOpen ? 'pointer-events-auto' : 'pointer-events-none'
+        }`}
+      >
+        {/* Backdrop */}
+        <div
+          onClick={handleCloseMobileDrawer}
+          className={`absolute inset-0 bg-black/65 backdrop-blur-xs transition-opacity duration-200 ${
+            mobileDrawerOpen ? 'opacity-100' : 'opacity-0'
+          }`}
+        />
+
+        {/* Sidebar Panel */}
+        <aside
+          className={`relative flex h-full w-[300px] max-w-[86vw] flex-col border-r border-slate-800 bg-[#0B1120]/95 shadow-2xl backdrop-blur-md transition-transform duration-200 ${
+            mobileDrawerOpen ? 'translate-x-0' : '-translate-x-full'
+          }`}
+        >
+          <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
+            <h2 className="font-display text-xl font-bold tracking-tight text-slate-100">
+              Opções da Partida
+            </h2>
+            <button
+              type="button"
+              onClick={handleCloseMobileDrawer}
+              aria-label="Fechar barra lateral"
+              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800/70 hover:text-slate-100"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+
+          <div className="flex-1 space-y-5 overflow-y-auto px-4 py-4">
+            {/* Match Score & Stats */}
+            <div className="space-y-2 border-b border-slate-800/80 pb-4">
+              <div className="flex items-baseline justify-between">
+                <span className="text-xs font-semibold text-red-400">Jogador 1</span>
+                <span className="font-display text-3xl font-bold tabular-nums text-slate-100">
+                  {config.mode === 'SURVIVAL' ? hud.survivalPoints : hud.score1}
+                  <span className="mx-2 text-lg text-slate-600">×</span>
+                  {hud.score2}
+                </span>
+                <span className="text-xs font-semibold text-blue-400">{p2Label}</span>
+              </div>
+
+              <div className="font-mono-tabular flex flex-wrap items-center justify-center gap-2 text-xs text-slate-400">
+                <span>Rali: {hud.currentRally}</span>
+                <span aria-hidden="true">·</span>
+                <span>Máx: {hud.maxSpeedKmh} km/h</span>
+                <span aria-hidden="true">·</span>
+                {config.mode === 'SURVIVAL' ? (
+                  <span className="text-emerald-400">Vidas: {hud.lives}/3</span>
+                ) : (
+                  <span>Meta: {config.pointsToWin} pts</span>
+                )}
+              </div>
+
+              {isOnline && (
+                <div className="font-mono-tabular flex items-center justify-center gap-1.5 pt-1 text-xs text-cyan-300">
+                  <Globe className="h-3.5 w-3.5" />
+                  <span>
+                    Sala {onlineRoomCode}
+                    {onlineLatencyMs !== null ? ` · ${onlineLatencyMs} ms` : ''}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Match Actions */}
+            <div className="space-y-2">
+              <span className="block text-xs font-semibold text-slate-400">Partida</span>
+
+              {gameState !== 'GAME_OVER' && !isOnlineGuest && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (gameState === 'PAUSED') {
+                      drawerAutoPausedRef.current = false;
+                      setMobileDrawerOpen(false);
+                      onSetGameState('PLAYING');
+                      if (isOnline) onSendOnlineControl('RESUME');
+                    } else {
+                      handlePauseToggle();
+                    }
+                  }}
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-cyan-500 px-4 py-2.5 text-sm font-bold text-slate-950 transition-colors hover:bg-cyan-400 whitespace-nowrap"
+                >
+                  {gameState === 'PAUSED' ? (
+                    <>
+                      <Play className="h-4 w-4 fill-current" />
+                      <span>Continuar Jogo</span>
+                    </>
+                  ) : (
+                    <>
+                      <Pause className="h-4 w-4" />
+                      <span>Pausar Partida</span>
+                    </>
+                  )}
+                </button>
+              )}
+
+              {!isOnlineGuest && (
+                <button
+                  type="button"
+                  onClick={handleRestartClick}
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm font-medium text-slate-200 transition-colors hover:border-slate-500 whitespace-nowrap"
+                >
+                  <RotateCcw className="h-4 w-4 text-slate-400" />
+                  <span>Reiniciar Partida</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleToggleFullscreen}
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm font-medium text-slate-200 transition-colors hover:border-slate-500 whitespace-nowrap"
+              >
+                {isFullscreen ? (
+                  <>
+                    <Minimize2 className="h-4 w-4 text-cyan-400" />
+                    <span>Sair da Tela Cheia</span>
+                  </>
+                ) : (
+                  <>
+                    <Maximize2 className="h-4 w-4 text-cyan-400" />
+                    <span>Expandir Tela Cheia</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExitClick}
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-800 bg-slate-900/50 px-4 py-2.5 text-sm font-medium text-slate-300 transition-colors hover:border-slate-600 whitespace-nowrap"
+              >
+                <ArrowLeft className="h-4 w-4 text-slate-400" />
+                <span>Voltar ao Menu Inicial</span>
+              </button>
+            </div>
+
+            {/* Settings */}
+            <div className="space-y-3 border-t border-slate-800/80 pt-4">
+              <span className="block text-xs font-semibold text-slate-400">Configurações</span>
+
+              <div>
+                <span className="mb-1.5 block text-xs text-slate-300">Visual da Quadra</span>
+                <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-800 bg-slate-900 p-1">
+                  <button
+                    type="button"
+                    onClick={() => onChangeConfig({ theme: 'ARCADE' })}
+                    className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                      config.theme === 'ARCADE'
+                        ? 'bg-slate-700 text-slate-100'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Monitor className="h-3.5 w-3.5" />
+                    <span>Arcade HD</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeConfig({ theme: 'TUI_CLASSIC' })}
+                    className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                      config.theme === 'TUI_CLASSIC'
+                        ? 'bg-slate-700 text-slate-100'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Terminal className="h-3.5 w-3.5" />
+                    <span>TUI 80×24</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-2 text-xs font-semibold text-slate-200">
+                    {config.soundEnabled && volumePercent > 0 ? (
+                      <Volume2 className="h-4 w-4 text-emerald-400" />
+                    ) : (
+                      <VolumeX className="h-4 w-4 text-slate-500" />
+                    )}
+                    <span>Áudio ({config.soundEnabled ? `${volumePercent}%` : 'Mudo'})</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onChangeConfig({ soundEnabled: !config.soundEnabled })}
+                    className="min-h-[36px] rounded-lg border border-slate-700 px-2.5 text-xs font-medium text-slate-200 hover:border-slate-500 whitespace-nowrap"
+                  >
+                    {config.soundEnabled ? 'Silenciar' : 'Ativar'}
+                  </button>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={config.soundEnabled ? volumePercent : 0}
+                  aria-label="Volume do áudio"
+                  onChange={(e) => {
+                    const val = Number(e.target.value) / 100;
+                    onChangeConfig({
+                      soundVolume: val,
+                      soundEnabled: val > 0,
+                    });
+                    soundFX.setEnabled(val > 0);
+                    soundFX.setVolume(val);
+                  }}
+                  className="h-2 w-full cursor-pointer accent-cyan-400"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => onChangeConfig({ mouseControlP1: !config.mouseControlP1 })}
+                  className={`min-h-[48px] rounded-xl border px-3 py-2 text-left text-xs transition-colors ${
+                    config.mouseControlP1
+                      ? 'border-cyan-500/60 bg-cyan-500/10 text-cyan-200'
+                      : 'border-slate-700 bg-slate-900/60 text-slate-400'
+                  }`}
+                >
+                  <div className="font-semibold">Arrastar Tela</div>
+                  <div className="mt-0.5 text-[11px] opacity-80">
+                    {config.mouseControlP1 ? 'Ativado' : 'Desativado'}
+                  </div>
+                </button>
+
+                {!isOnlineGuest && (
+                  <button
+                    type="button"
+                    onClick={() => onChangeConfig({ powerUpsEnabled: !config.powerUpsEnabled })}
+                    className={`min-h-[48px] rounded-xl border px-3 py-2 text-left text-xs transition-colors ${
+                      config.powerUpsEnabled
+                        ? 'border-emerald-500/60 bg-emerald-500/10 text-emerald-200'
+                        : 'border-slate-700 bg-slate-900/60 text-slate-400'
+                    }`}
+                  >
+                    <div className="font-semibold">Poderes</div>
+                    <div className="mt-0.5 text-[11px] opacity-80">
+                      {config.powerUpsEnabled ? 'Ativados' : 'Desativados'}
+                    </div>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Active Mode Tip */}
+            <div className="border-t border-slate-800/80 pt-3 text-xs text-slate-400">
+              {hud.pacmanActive
+                ? 'Pac-Man: use as setas inferiores para comer todas as bolinhas.'
+                : hud.pinballActive
+                  ? 'Pinball: acione Pá Sup./Inf. ou Ambas para catapultar a bola.'
+                  : hud.tetrisActive
+                    ? 'Tetris: mova, gire e encaixe os blocos antes do oponente.'
+                    : 'Dica: arraste o dedo na quadra ou use os botões inferiores e Smash.'}
+            </div>
+          </div>
+        </aside>
+      </div>
     </section>
   );
 }

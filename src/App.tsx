@@ -428,7 +428,11 @@ export default function App() {
         )}
       </main>
 
-      <footer className="border-t border-slate-800/60 py-3.5 text-center text-xs text-slate-500">
+      <footer
+        className={`border-t border-slate-800/60 py-3.5 text-center text-xs text-slate-500 ${
+          activeTab === 'ARENA' && gameState !== 'TITLE_MENU' ? 'hidden md:block' : ''
+        }`}
+      >
         <span>Pongo Arena</span>
         <span aria-hidden="true" className="mx-2">·</span>
         <span>Reconstrução de MaikOFC/Jogo-Pongo_ELEUDSON</span>

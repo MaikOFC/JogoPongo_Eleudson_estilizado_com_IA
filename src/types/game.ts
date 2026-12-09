@@ -144,6 +144,7 @@ export interface PacManActor {
   y: number; // in tile coordinates (0..16)
   dir: MazeDirection;
   desiredDir: MazeDirection;
+  facingDir?: MazeDirection;
   chompPhase: number;
 }
 

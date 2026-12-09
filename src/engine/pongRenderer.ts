@@ -16,7 +16,7 @@ const ORB_META: Record<PowerUpType, { color: string; symbol: string; tuiChar: st
   TURBO_BALL: { color: '#F97316', symbol: '⚡', tuiChar: '!' },
   GUARDIAN_PET: { color: '#F472B6', symbol: 'P', tuiChar: 'P' },
   FROG_PET: { color: '#4ADE80', symbol: 'S', tuiChar: 'F' },
-  WALL_PET: { color: '#94A3B8', symbol: 'M', tuiChar: 'M' },
+  WALL_PET: { color: '#EA580C', symbol: '🧱', tuiChar: 'B' },
   TETRIS_DUEL: { color: '#C084FC', symbol: '▦', tuiChar: 'T' },
   PINBALL_MODE: { color: '#FFFFFF', symbol: '●', tuiChar: 'B' },
   PACMAN_DUEL: { color: '#FACC15', symbol: 'C', tuiChar: 'C' },
@@ -351,73 +351,87 @@ function drawLilyPads(
   }
 }
 
-function drawConcreteWallBarriers(
+function drawBrickWallBarriers(
   ctx: CanvasRenderingContext2D,
   world: WorldState
 ): void {
   for (const wall of world.wallBarriers) {
     const blinkFade = wall.timer < 1.2 ? 0.55 + Math.abs(Math.sin(wall.timer * 14)) * 0.45 : 1;
-    const faceDir = wall.side === 1 ? 1 : -1;
 
     ctx.save();
     ctx.globalAlpha = blinkFade;
 
-    // Concrete slab body
-    ctx.shadowColor = wall.hitFlash > 0 ? '#F8FAFC' : '#64748B';
-    ctx.shadowBlur = wall.hitFlash > 0 ? 18 : 8;
-    ctx.fillStyle = wall.hitFlash > 0.35 ? '#CBD5E1' : '#64748B';
-    ctx.strokeStyle = '#94A3B8';
-    ctx.lineWidth = 2;
+    // Warm mortar base slab with subtle impact flash
+    ctx.shadowColor = wall.hitFlash > 0.2 ? '#FEF08A' : '#EA580C';
+    ctx.shadowBlur = wall.hitFlash > 0.2 ? 18 : 8;
+    ctx.fillStyle = wall.hitFlash > 0.35 ? '#E2E8F0' : '#94A3B8';
     ctx.beginPath();
-    ctx.roundRect(wall.x, wall.y, wall.width, wall.height, 4);
+    ctx.roundRect(wall.x, wall.y, wall.width, wall.height, 3);
     ctx.fill();
-    ctx.stroke();
     ctx.shadowBlur = 0;
 
-    // Concrete block mortar lines framing the face
-    ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
-    ctx.lineWidth = 1.5;
-    for (const offsetY of [14, wall.height - 14]) {
-      ctx.beginPath();
-      ctx.moveTo(wall.x + 2, wall.y + offsetY);
-      ctx.lineTo(wall.x + wall.width - 2, wall.y + offsetY);
-      ctx.stroke();
+    // Clip to wall slab and render staggered terracotta brick courses
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(wall.x, wall.y, wall.width, wall.height, 3);
+    ctx.clip();
+
+    const mortar = 2;
+    const brickH = 10;
+    const courses = Math.ceil(wall.height / (brickH + mortar));
+
+    for (let row = 0; row < courses; row++) {
+      const by = wall.y + row * (brickH + mortar);
+      const staggered = row % 2 === 1;
+      const toneA = wall.hitFlash > 0.35 ? '#FCA5A5' : '#DC2626';
+      const toneB = wall.hitFlash > 0.35 ? '#FDBA74' : '#B91C1C';
+      const toneC = wall.hitFlash > 0.35 ? '#FDBA74' : '#C2410C';
+
+      if (!staggered) {
+        // Full brick spanning width with mortar inset
+        const bx = wall.x + 1;
+        const bw = wall.width - 2;
+        ctx.fillStyle = row % 4 === 0 ? toneA : toneC;
+        ctx.fillRect(bx, by + 1, bw, brickH);
+        // Top clay highlight & bottom shade
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+        ctx.fillRect(bx, by + 1, bw, 2);
+        ctx.fillStyle = 'rgba(69, 10, 10, 0.35)';
+        ctx.fillRect(bx, by + brickH - 1, bw, 2);
+      } else {
+        // Two half-bricks separated by a vertical mortar joint
+        const halfW = (wall.width - 4) / 2;
+        const leftBx = wall.x + 1;
+        const rightBx = wall.x + 1 + halfW + 2;
+
+        ctx.fillStyle = toneB;
+        ctx.fillRect(leftBx, by + 1, halfW, brickH);
+        ctx.fillStyle = toneA;
+        ctx.fillRect(rightBx, by + 1, halfW, brickH);
+
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
+        ctx.fillRect(leftBx, by + 1, halfW, 2);
+        ctx.fillRect(rightBx, by + 1, halfW, 2);
+        ctx.fillStyle = 'rgba(69, 10, 10, 0.35)';
+        ctx.fillRect(leftBx, by + brickH - 1, halfW, 2);
+        ctx.fillRect(rightBx, by + brickH - 1, halfW, 2);
+      }
     }
+    ctx.restore();
 
-    // Angry Face ("cara raivosa") in the center of the concrete wall
-    const cx = wall.x + wall.width / 2 + faceDir * 1.5;
-    const cy = wall.y + wall.height / 2;
-
-    // Angry furrowed eyebrows
-    ctx.strokeStyle = '#0F172A';
-    ctx.lineWidth = 2.6;
+    // Crisp outer border frame
+    ctx.strokeStyle = wall.hitFlash > 0.2 ? '#FEF08A' : '#FB923C';
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.moveTo(cx - 6, cy - 16);
-    ctx.lineTo(cx, cy - 11);
-    ctx.lineTo(cx + 6, cy - 16);
+    ctx.roundRect(wall.x, wall.y, wall.width, wall.height, 3);
     ctx.stroke();
-
-    // Glowing intense angry eyes
-    ctx.fillStyle = '#EF4444';
-    ctx.beginPath();
-    ctx.arc(cx - 4, cy - 8, 2.5, 0, Math.PI * 2);
-    ctx.arc(cx + 4, cy - 8, 2.5, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Gritted angry teeth mouth
-    ctx.fillStyle = '#0F172A';
-    ctx.fillRect(cx - 6, cy + 4, 12, 7);
-    ctx.fillStyle = '#F8FAFC';
-    ctx.fillRect(cx - 4.5, cy + 5.5, 3, 4);
-    ctx.fillRect(cx - 0.5, cy + 5.5, 3, 4);
-    ctx.fillRect(cx + 3.5, cy + 5.5, 2, 4);
 
     // 7s remaining bar along outer edge
     const ratio = Math.max(0, Math.min(1, wall.timer / wall.duration));
     const barX = wall.side === 1 ? wall.x - 5 : wall.x + wall.width + 2;
     ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
     ctx.fillRect(barX, wall.y + 4, 3, wall.height - 8);
-    ctx.fillStyle = '#E2E8F0';
+    ctx.fillStyle = '#FB923C';
     const fillH = (wall.height - 8) * ratio;
     ctx.fillRect(barX, wall.y + 4 + ((wall.height - 8) - fillH), 3, fillH);
 
@@ -587,19 +601,51 @@ function drawArcadeCourt(
       ctx.arc(orb.x + 5, orb.y - 6, 1.4, 0, Math.PI * 2);
       ctx.fill();
     } else if (orb.type === 'WALL_PET') {
-      // Concrete block with angry brows inside orb
-      ctx.fillStyle = '#94A3B8';
-      ctx.fillRect(orb.x - 7, orb.y - 7, 14, 14);
-      ctx.strokeStyle = '#0F172A';
-      ctx.lineWidth = 1.8;
+      // Stylized single 3D red clay brick ("um tijolo") inside orb
+      ctx.save();
+      ctx.translate(orb.x, orb.y + 1);
+      ctx.rotate(-0.18);
+
+      // Top face (lighter clay)
+      ctx.fillStyle = '#F87171';
       ctx.beginPath();
-      ctx.moveTo(orb.x - 4, orb.y - 3);
-      ctx.lineTo(orb.x, orb.y - 1);
-      ctx.lineTo(orb.x + 4, orb.y - 3);
+      ctx.moveTo(-9, -2);
+      ctx.lineTo(-5, -6);
+      ctx.lineTo(9, -6);
+      ctx.lineTo(5, -2);
+      ctx.closePath();
+      ctx.fill();
+
+      // Front face (terracotta brick red)
+      ctx.fillStyle = '#DC2626';
+      ctx.fillRect(-9, -2, 14, 7);
+
+      // Right shaded end face
+      ctx.fillStyle = '#991B1B';
+      ctx.beginPath();
+      ctx.moveTo(5, -2);
+      ctx.lineTo(9, -6);
+      ctx.lineTo(9, 1);
+      ctx.lineTo(5, 5);
+      ctx.closePath();
+      ctx.fill();
+
+      // Three classic circular core holes along the top of the brick
+      ctx.fillStyle = '#7F1D1D';
+      for (const hx of [-4, 0, 4]) {
+        ctx.beginPath();
+        ctx.ellipse(hx + 1.5, -4, 1.3, 0.75, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Crisp specular front highlight edge
+      ctx.strokeStyle = '#FCA5A5';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(-9, -2);
+      ctx.lineTo(5, -2);
       ctx.stroke();
-      ctx.fillStyle = '#EF4444';
-      ctx.fillRect(orb.x - 4, orb.y + 1, 2.5, 2.5);
-      ctx.fillRect(orb.x + 1.5, orb.y + 1, 2.5, 2.5);
+      ctx.restore();
     } else if (orb.type === 'TETRIS_DUEL') {
       // Draw miniature T-tetromino icon inside orb
       const b = 5;
@@ -661,7 +707,7 @@ function drawArcadeCourt(
   };
 
   drawLilyPads(ctx, world);
-  drawConcreteWallBarriers(ctx, world);
+  drawBrickWallBarriers(ctx, world);
 
   if (!world.pinball) {
     drawPaddle(world.p1, '#EF4444', '#FCA5A5', 'left');
@@ -879,13 +925,13 @@ function drawTuiClassicCourt(
       );
     }
 
-    // Concrete Wall Barriers in TUI
+    // Brick Wall Barriers in TUI
     for (const wall of world.wallBarriers) {
       const topR = toRow(wall.y);
       const botR = toRow(wall.y + wall.height);
       const col = wall.side === 1 ? 2 : 77;
       for (let r = topR; r <= botR; r++) {
-        putChar(r, col, '█', '#94A3B8');
+        putChar(r, col, '▓', '#EA580C');
       }
     }
 

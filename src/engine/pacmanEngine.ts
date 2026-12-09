@@ -112,6 +112,7 @@ export function createPacManDuelState(): PacManDuelState {
     y: 15,
     dir: 'LEFT',
     desiredDir: 'LEFT',
+    facingDir: 'LEFT',
     chompPhase: 0,
   };
 
@@ -120,6 +121,7 @@ export function createPacManDuelState(): PacManDuelState {
     y: 8,
     dir: 'UP',
     desiredDir: 'UP',
+    facingDir: 'UP',
     chompPhase: 0,
   };
 
@@ -153,74 +155,157 @@ function canMoveInDir(col: number, row: number, dir: MazeDirection): boolean {
   return !isWallTile(nextCol, nextRow);
 }
 
+function isAtTileCenter(actor: PacManActor): boolean {
+  return (
+    Math.abs(actor.x - Math.round(actor.x)) < 1e-5 &&
+    Math.abs(actor.y - Math.round(actor.y)) < 1e-5
+  );
+}
+
+function snapToGrid(actor: PacManActor): void {
+  actor.x = Math.round(actor.x);
+  actor.y = Math.round(actor.y);
+}
+
+function canReverseOnLane(actor: PacManActor, newDir: MazeDirection): boolean {
+  if (newDir === 'NONE' || newDir !== oppositeDir(actor.dir)) return false;
+  if (isAtTileCenter(actor)) {
+    return canMoveInDir(Math.round(actor.x), Math.round(actor.y), newDir);
+  }
+  const { dx, dy } = dirDelta(newDir);
+  const col = Math.round(actor.x);
+  const row = Math.round(actor.y);
+  let targetCol =
+    dx > 0 ? Math.ceil(actor.x - 1e-5) : dx < 0 ? Math.floor(actor.x + 1e-5) : col;
+  const targetRow =
+    dy > 0 ? Math.ceil(actor.y - 1e-5) : dy < 0 ? Math.floor(actor.y + 1e-5) : row;
+  if (targetRow === TUNNEL_ROW) {
+    if (targetCol < 0) targetCol = MAZE_COLS - 1;
+    if (targetCol >= MAZE_COLS) targetCol = 0;
+  }
+  return !isWallTile(targetCol, targetRow);
+}
+
 function moveActor(actor: PacManActor, speed: number, dt: number): void {
-  const dist = speed * dt;
-  const curCol = Math.round(actor.x);
-  const curRow = Math.round(actor.y);
+  let remaining = speed * dt;
+  let moved = false;
 
-  // Instant reversal on same axis is always allowed
-  if (
-    actor.desiredDir !== 'NONE' &&
-    actor.desiredDir === oppositeDir(actor.dir) &&
-    canMoveInDir(curCol, curRow, actor.desiredDir)
-  ) {
-    actor.dir = actor.desiredDir;
-  }
-
-  // Try turning at tile center when perpendicular desiredDir is clear
-  if (actor.desiredDir !== 'NONE' && actor.desiredDir !== actor.dir) {
-    const nearCenterX = Math.abs(actor.x - curCol) <= Math.max(0.22, dist + 0.06);
-    const nearCenterY = Math.abs(actor.y - curRow) <= Math.max(0.22, dist + 0.06);
-    if (nearCenterX && nearCenterY && canMoveInDir(curCol, curRow, actor.desiredDir)) {
-      actor.x = curCol;
-      actor.y = curRow;
-      actor.dir = actor.desiredDir;
-    }
-  }
-
-  if (actor.dir === 'NONE') return;
-
-  const { dx, dy } = dirDelta(actor.dir);
-  // Keep aligned to lane axis
-  if (dx !== 0) {
-    actor.y = curRow;
-  } else if (dy !== 0) {
-    actor.x = curCol;
-  }
-
-  const nextX = actor.x + dx * dist;
-  const nextY = actor.y + dy * dist;
-
-  // Tunnel wrap on row 8
-  if (curRow === TUNNEL_ROW && dy === 0) {
-    if (nextX < -0.45) {
-      actor.x = MAZE_COLS - 0.55;
-      return;
-    }
-    if (nextX > MAZE_COLS - 0.55) {
-      actor.x = -0.45;
-      return;
-    }
-  }
-
-  // Check wall ahead
-  const aheadCol = dx > 0 ? Math.floor(nextX + 0.49) : dx < 0 ? Math.ceil(nextX - 0.49) : curCol;
-  const aheadRow = dy > 0 ? Math.floor(nextY + 0.49) : dy < 0 ? Math.ceil(nextY - 0.49) : curRow;
-
-  if (isWallTile(aheadCol, aheadRow)) {
-    // Snap cleanly to tile center before the wall
-    actor.x = curCol;
-    actor.y = curRow;
-    // If desiredDir is valid here, turn immediately!
+  if (actor.dir === 'NONE') {
+    snapToGrid(actor);
+    const curCol = Math.round(actor.x);
+    const curRow = Math.round(actor.y);
     if (actor.desiredDir !== 'NONE' && canMoveInDir(curCol, curRow, actor.desiredDir)) {
       actor.dir = actor.desiredDir;
+      actor.facingDir = actor.dir;
+    } else {
+      actor.desiredDir = 'NONE';
+      return;
     }
-  } else {
-    actor.x = nextX;
-    actor.y = nextY;
   }
 
-  actor.chompPhase += dt * 12;
+  let guard = 0;
+  while (remaining > 1e-6 && guard++ < 4) {
+    // Instant 180-degree reversal along current open lane
+    if (actor.desiredDir !== 'NONE' && canReverseOnLane(actor, actor.desiredDir)) {
+      actor.dir = actor.desiredDir;
+      actor.facingDir = actor.dir;
+    }
+
+    const { dx, dy } = dirDelta(actor.dir);
+    if (dx !== 0) {
+      actor.y = Math.round(actor.y);
+    } else if (dy !== 0) {
+      actor.x = Math.round(actor.x);
+    }
+
+    if (isAtTileCenter(actor)) {
+      snapToGrid(actor);
+      const col = Math.round(actor.x);
+      const row = Math.round(actor.y);
+
+      // Turn smoothly at tile center when perpendicular desiredDir is open
+      if (actor.desiredDir !== 'NONE' && actor.desiredDir !== actor.dir) {
+        if (canMoveInDir(col, row, actor.desiredDir)) {
+          actor.dir = actor.desiredDir;
+          actor.facingDir = actor.dir;
+          continue;
+        }
+      }
+
+      // Stop cleanly at tile center if blocked by a wall ahead (no forcing / no flicker)
+      if (!canMoveInDir(col, row, actor.dir)) {
+        actor.facingDir = actor.dir;
+        actor.dir = 'NONE';
+        if (actor.desiredDir !== 'NONE' && !canMoveInDir(col, row, actor.desiredDir)) {
+          actor.desiredDir = 'NONE';
+        }
+        break;
+      }
+    }
+
+    const { dx: stepDx, dy: stepDy } = dirDelta(actor.dir);
+    let stepToCenter = 0;
+    let nextCenterX = actor.x;
+    let nextCenterY = actor.y;
+
+    if (stepDx > 0) {
+      nextCenterX = Math.floor(actor.x + 1e-5) + 1;
+      stepToCenter = nextCenterX - actor.x;
+    } else if (stepDx < 0) {
+      nextCenterX = Math.ceil(actor.x - 1e-5) - 1;
+      stepToCenter = actor.x - nextCenterX;
+    } else if (stepDy > 0) {
+      nextCenterY = Math.floor(actor.y + 1e-5) + 1;
+      stepToCenter = nextCenterY - actor.y;
+    } else if (stepDy < 0) {
+      nextCenterY = Math.ceil(actor.y - 1e-5) - 1;
+      stepToCenter = actor.y - nextCenterY;
+    }
+
+    if (stepToCenter <= 1e-6) {
+      snapToGrid(actor);
+      continue;
+    }
+
+    // Verify destination tile is never a wall
+    const destRow = Math.round(nextCenterY);
+    let destCol = Math.round(nextCenterX);
+    if (destRow === TUNNEL_ROW) {
+      if (destCol < 0) destCol = MAZE_COLS - 1;
+      if (destCol >= MAZE_COLS) destCol = 0;
+    }
+    if (isWallTile(destCol, destRow)) {
+      snapToGrid(actor);
+      actor.facingDir = actor.dir;
+      actor.dir = 'NONE';
+      actor.desiredDir = 'NONE';
+      break;
+    }
+
+    const stepDist = Math.min(remaining, stepToCenter);
+    actor.x += stepDx * stepDist;
+    actor.y += stepDy * stepDist;
+    remaining -= stepDist;
+    moved = true;
+
+    if (stepDist >= stepToCenter - 1e-6) {
+      actor.x = nextCenterX;
+      actor.y = nextCenterY;
+    }
+
+    // Warp tunnel wrap on row 8
+    if (Math.round(actor.y) === TUNNEL_ROW && stepDx !== 0) {
+      if (actor.x < -0.5) {
+        actor.x += MAZE_COLS;
+      } else if (actor.x > MAZE_COLS - 0.5) {
+        actor.x -= MAZE_COLS;
+      }
+    }
+  }
+
+  if (moved) {
+    actor.chompPhase += dt * 12;
+  }
 }
 
 // ==========================================
@@ -331,8 +416,13 @@ function chooseGhostCpuDir(
     }
   }
 
-  // On CASUAL, occasionally pick a random valid non-reverse turn at intersections
-  if (difficulty === 'CASUAL' && Math.random() < 0.04) {
+  // On CASUAL, occasionally pick a random valid non-reverse turn at tile intersections
+  if (
+    difficulty === 'CASUAL' &&
+    Math.abs(duel.ghost.x - gCol) < 0.08 &&
+    Math.abs(duel.ghost.y - gRow) < 0.08 &&
+    Math.random() < 0.06
+  ) {
     const valid = (['UP', 'DOWN', 'LEFT', 'RIGHT'] as MazeDirection[]).filter(
       (d) => d !== oppositeDir(duel.ghost.dir) && canMoveInDir(gCol, gRow, d)
     );

@@ -197,7 +197,13 @@ function renderPacManArcade(
     const px = mazeX + (duel.pacman.x + 0.5) * tile;
     const py = mazeY + (duel.pacman.y + 0.5) * tile;
     const radius = tile * 0.43;
-    const angle = dirToAngle(duel.pacman.dir);
+    const faceDir =
+      duel.pacman.dir !== 'NONE'
+        ? duel.pacman.dir
+        : duel.pacman.facingDir && duel.pacman.facingDir !== 'NONE'
+          ? duel.pacman.facingDir
+          : 'RIGHT';
+    const angle = dirToAngle(faceDir);
     const mouth = 0.14 + Math.abs(Math.sin(duel.pacman.chompPhase)) * 0.42;
 
     ctx.save();
@@ -245,12 +251,16 @@ function renderPacManArcade(
     ctx.closePath();
     ctx.fill();
 
-    // Eyes looking in travel direction
+    // Eyes looking in travel / facing direction
     ctx.shadowBlur = 0;
+    const ghostFace =
+      duel.ghost.dir !== 'NONE'
+        ? duel.ghost.dir
+        : duel.ghost.facingDir ?? 'NONE';
     const eyeShiftX =
-      duel.ghost.dir === 'LEFT' ? -2 : duel.ghost.dir === 'RIGHT' ? 2 : 0;
+      ghostFace === 'LEFT' ? -2 : ghostFace === 'RIGHT' ? 2 : 0;
     const eyeShiftY =
-      duel.ghost.dir === 'UP' ? -2 : duel.ghost.dir === 'DOWN' ? 2 : 0;
+      ghostFace === 'UP' ? -2 : ghostFace === 'DOWN' ? 2 : 0;
 
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();

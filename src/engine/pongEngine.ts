@@ -69,7 +69,7 @@ const POWERUP_LABELS: Record<PowerUpType, { label: string; color: string }> = {
   TURBO_BALL: { label: 'Vel. Extrema!', color: '#F97316' },
   GUARDIAN_PET: { label: 'Pet Guardião!', color: '#F472B6' },
   FROG_PET: { label: 'Pet Sapinho!', color: '#4ADE80' },
-  WALL_PET: { label: 'Muro Raivoso!', color: '#94A3B8' },
+  WALL_PET: { label: 'Parede de Tijolos!', color: '#EA580C' },
   TETRIS_DUEL: { label: 'Modo Tetris!', color: '#C084FC' },
   PINBALL_MODE: { label: 'Modo Pinball!', color: '#F8FAFC' },
   PACMAN_DUEL: { label: 'Duelo Pac-Man!', color: '#FACC15' },
@@ -1316,21 +1316,21 @@ export function stepWorld(
               ball.vy = Math.abs(ball.vy);
             }
             wall.hitFlash = 1;
-            spawnParticles(world, ball.x, ball.y, '#94A3B8', 14, 1.0);
+            spawnParticles(world, ball.x, ball.y, '#EA580C', 14, 1.0);
             if (!attractMode) soundFX.playConcreteWallHit();
           } else if (wall.side === 1 && ball.vx < 0) {
             ball.x = wall.x + wall.width + ball.radius;
             ball.vx = Math.abs(ball.vx);
             wall.hitFlash = 1;
-            spawnParticles(world, ball.x, ball.y, '#94A3B8', 16, 1.1);
-            addCallout(world, ball.x + 34, ball.y, 'MURO!', '#CBD5E1');
+            spawnParticles(world, ball.x, ball.y, '#EA580C', 16, 1.1);
+            addCallout(world, ball.x + 34, ball.y, 'TIJOLO!', '#FB923C');
             if (!attractMode) soundFX.playConcreteWallHit();
           } else if (wall.side === 2 && ball.vx > 0) {
             ball.x = wall.x - ball.radius;
             ball.vx = -Math.abs(ball.vx);
             wall.hitFlash = 1;
-            spawnParticles(world, ball.x, ball.y, '#94A3B8', 16, 1.1);
-            addCallout(world, ball.x - 34, ball.y, 'MURO!', '#CBD5E1');
+            spawnParticles(world, ball.x, ball.y, '#EA580C', 16, 1.1);
+            addCallout(world, ball.x - 34, ball.y, 'TIJOLO!', '#FB923C');
             if (!attractMode) soundFX.playConcreteWallHit();
           }
         }

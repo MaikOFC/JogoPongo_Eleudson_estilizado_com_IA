@@ -413,6 +413,16 @@ class SoundFX {
     this.tone(620, 0.045, 'square', 0.06, 920);
   }
 
+  public playPinballGravityFlip(toRight: boolean): void {
+    if (toRight) {
+      this.tone(330, 0.11, 'sine', 0.1, 660);
+      setTimeout(() => this.tone(660, 0.09, 'triangle', 0.07, 990), 35);
+    } else {
+      this.tone(392, 0.11, 'sine', 0.1, 587);
+      setTimeout(() => this.tone(587, 0.09, 'triangle', 0.07, 880), 35);
+    }
+  }
+
   private chompToggle = false;
 
   public playPacManChomp(): void {

@@ -1,4 +1,5 @@
 import { GameConfig, PinballModeState } from '../types/game';
+import { PINBALL_CENTER_X } from './pinballEngine';
 import { COURT_HEIGHT, COURT_PADDING, COURT_WIDTH } from './pongEngine';
 
 function easeOutCubic(t: number): number {
@@ -6,30 +7,77 @@ function easeOutCubic(t: number): number {
   return 1 - Math.pow(1 - c, 3);
 }
 
-// Deterministic subtle space starfield (kept discreet so it never distracts)
-const SPACE_STARS: Array<{
-  x: number;
-  y: number;
-  r: number;
-  alpha: number;
-  phase: number;
-  sparkle: boolean;
-}> = Array.from({ length: 54 }, (_, i) => {
-  const s1 = Math.sin(i * 127.1 + 31.7) * 43758.5453;
-  const s2 = Math.sin(i * 269.5 + 183.3) * 24634.6345;
-  const s3 = Math.sin(i * 419.2 + 71.1) * 19283.4123;
-  const rx = s1 - Math.floor(s1);
-  const ry = s2 - Math.floor(s2);
-  const rz = s3 - Math.floor(s3);
-  return {
-    x: COURT_PADDING + 18 + rx * (COURT_WIDTH - COURT_PADDING * 2 - 36),
-    y: COURT_PADDING + 14 + ry * (COURT_HEIGHT - COURT_PADDING * 2 - 28),
-    r: rz > 0.86 ? 1.8 : rz > 0.45 ? 1.25 : 0.9,
-    alpha: 0.1 + rz * 0.2,
-    phase: i * 0.73,
-    sparkle: i % 13 === 0,
-  };
-});
+const CIRCUIT_VEINS: Array<Array<[number, number]>> = [
+  [
+    [480, 270],
+    [418, 226],
+    [352, 198],
+    [295, 148],
+  ],
+  [
+    [480, 270],
+    [418, 314],
+    [352, 342],
+    [295, 392],
+  ],
+  [
+    [480, 270],
+    [542, 226],
+    [608, 198],
+    [665, 148],
+  ],
+  [
+    [480, 270],
+    [542, 314],
+    [608, 342],
+    [665, 392],
+  ],
+  [
+    [260, 270],
+    [214, 240],
+    [164, 222],
+  ],
+  [
+    [260, 270],
+    [214, 300],
+    [164, 318],
+  ],
+  [
+    [700, 270],
+    [746, 240],
+    [796, 222],
+  ],
+  [
+    [700, 270],
+    [746, 300],
+    [796, 318],
+  ],
+];
+
+function drawGravityChevrons(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  dir: -1 | 1,
+  color: string,
+  alpha: number
+): void {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.globalAlpha = alpha;
+  ctx.lineWidth = 2.2;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (let k = -1; k <= 1; k++) {
+    const cx = x + k * 14 * dir;
+    ctx.beginPath();
+    ctx.moveTo(cx - 5 * dir, y - 8);
+    ctx.lineTo(cx + 4 * dir, y);
+    ctx.lineTo(cx - 5 * dir, y + 8);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
 
 export function renderPinballArenaLayer(
   ctx: CanvasRenderingContext2D,
@@ -42,36 +90,114 @@ export function renderPinballArenaLayer(
   ctx.save();
   ctx.globalAlpha = t;
 
-  // 1. Subtle starry space backdrop (very discreet)
-  for (const star of SPACE_STARS) {
-    const twinkle = reduceMotion
-      ? 1
-      : 0.72 + 0.28 * Math.sin(nowSec * 1.4 + star.phase);
-    ctx.fillStyle = `rgba(226, 232, 240, ${(star.alpha * twinkle).toFixed(3)})`;
-    ctx.beginPath();
-    ctx.arc(star.x, star.y, star.r, 0, Math.PI * 2);
-    ctx.fill();
+  // 1. Horizontal Two-Slope Cyber-Pinball Backdrop (left pulls ← red, right pulls → blue)
+  const leftZoneGrad = ctx.createLinearGradient(PINBALL_CENTER_X, 0, COURT_PADDING, 0);
+  leftZoneGrad.addColorStop(0, 'rgba(30, 27, 75, 0.25)');
+  leftZoneGrad.addColorStop(1, 'rgba(239, 68, 68, 0.09)');
+  ctx.fillStyle = leftZoneGrad;
+  ctx.fillRect(
+    COURT_PADDING,
+    COURT_PADDING,
+    PINBALL_CENTER_X - COURT_PADDING,
+    COURT_HEIGHT - COURT_PADDING * 2
+  );
 
-    if (star.sparkle) {
-      ctx.strokeStyle = `rgba(186, 230, 253, ${(star.alpha * 0.75 * twinkle).toFixed(3)})`;
-      ctx.lineWidth = 0.8;
-      ctx.beginPath();
-      ctx.moveTo(star.x - 3.5, star.y);
-      ctx.lineTo(star.x + 3.5, star.y);
-      ctx.moveTo(star.x, star.y - 3.5);
-      ctx.lineTo(star.x, star.y + 3.5);
-      ctx.stroke();
-    }
+  const rightZoneGrad = ctx.createLinearGradient(PINBALL_CENTER_X, 0, COURT_WIDTH - COURT_PADDING, 0);
+  rightZoneGrad.addColorStop(0, 'rgba(30, 27, 75, 0.25)');
+  rightZoneGrad.addColorStop(1, 'rgba(59, 130, 246, 0.09)');
+  ctx.fillStyle = rightZoneGrad;
+  ctx.fillRect(
+    PINBALL_CENTER_X,
+    COURT_PADDING,
+    COURT_WIDTH - COURT_PADDING - PINBALL_CENTER_X,
+    COURT_HEIGHT - COURT_PADDING * 2
+  );
+
+  // Subtle glowing electric circuit veins on the playfield
+  ctx.save();
+  ctx.strokeStyle = 'rgba(34, 211, 238, 0.14)';
+  ctx.lineWidth = 1.6;
+  for (const vein of CIRCUIT_VEINS) {
+    ctx.beginPath();
+    vein.forEach(([vx, vy], idx) => {
+      if (idx === 0) ctx.moveTo(vx, vy);
+      else ctx.lineTo(vx, vy);
+    });
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Animated floor gravity flow chevrons showing downward pull toward each drain
+  const wave = reduceMotion ? 0 : (nowSec * 1.4) % 1;
+  const leftActive = pinball.ballSide === 1;
+  const rightActive = pinball.ballSide === 2;
+  for (const cy of [150, 270, 390]) {
+    drawGravityChevrons(
+      ctx,
+      250 - wave * 20,
+      cy,
+      -1,
+      '#FB7185',
+      leftActive ? 0.28 : 0.11
+    );
+    drawGravityChevrons(
+      ctx,
+      710 + wave * 20,
+      cy,
+      1,
+      '#60A5FA',
+      rightActive ? 0.28 : 0.11
+    );
   }
 
-  // 2. Drain hole pockets ("buracos") in the middle of each side
+  // Center Gravity Ridge Divider + Side-Switch Effect
+  const flipRatio = pinball.gravityFlipTimer > 0 ? pinball.gravityFlipTimer / 0.55 : 0;
+  const flipColor = pinball.gravityFlipDir === 1 ? '#38BDF8' : '#FB7185';
+  ctx.save();
+  ctx.strokeStyle =
+    flipRatio > 0 ? flipColor : 'rgba(168, 85, 247, 0.52)';
+  ctx.shadowColor = flipRatio > 0 ? flipColor : '#A855F7';
+  ctx.shadowBlur = flipRatio > 0 ? 18 * flipRatio : 6;
+  ctx.lineWidth = flipRatio > 0 ? 3 + flipRatio * 2 : 2;
+  ctx.setLineDash([10, 8]);
+  ctx.beginPath();
+  ctx.moveTo(PINBALL_CENTER_X, COURT_PADDING + 8);
+  ctx.lineTo(PINBALL_CENTER_X, COURT_HEIGHT - COURT_PADDING - 8);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Central energy ring & directional wave when ball crosses sides!
+  if (flipRatio > 0 && !reduceMotion) {
+    const progress = 1 - flipRatio;
+    const ringR = 14 + progress * 64;
+    ctx.globalAlpha = flipRatio * 0.85;
+    ctx.strokeStyle = flipColor;
+    ctx.lineWidth = 3 * flipRatio;
+    ctx.beginPath();
+    ctx.arc(PINBALL_CENTER_X, pinball.gravityFlipY, ringR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Directional pulse arrow showing new gravity pull
+    drawGravityChevrons(
+      ctx,
+      PINBALL_CENTER_X + pinball.gravityFlipDir * (24 + progress * 44),
+      pinball.gravityFlipY,
+      pinball.gravityFlipDir,
+      flipColor,
+      flipRatio * 0.9
+    );
+  }
+  ctx.restore();
+
+  // 2. Drain hole pockets ("buracos") on left & right ends
   const drawDrainHole = (side: 1 | 2) => {
     const xStart = side === 1 ? COURT_PADDING : pinball.railX2;
-    const width = side === 1 ? pinball.railX1 - COURT_PADDING : COURT_WIDTH - COURT_PADDING - pinball.railX2;
+    const width =
+      side === 1 ? pinball.railX1 - COURT_PADDING : COURT_WIDTH - COURT_PADDING - pinball.railX2;
     const yStart = pinball.holeTopY + 4;
     const height = pinball.holeBottomY - pinball.holeTopY - 8;
-    const accent = side === 1 ? 'rgba(239, 68, 68, 0.22)' : 'rgba(59, 130, 246, 0.22)';
-    const edgeColor = side === 1 ? 'rgba(239, 68, 68, 0.5)' : 'rgba(59, 130, 246, 0.5)';
+    const accent = side === 1 ? 'rgba(239, 68, 68, 0.26)' : 'rgba(59, 130, 246, 0.26)';
+    const edgeColor = side === 1 ? 'rgba(239, 68, 68, 0.55)' : 'rgba(59, 130, 246, 0.55)';
 
     const grad = ctx.createLinearGradient(
       side === 1 ? xStart : xStart + width,
@@ -79,7 +205,7 @@ export function renderPinballArenaLayer(
       side === 1 ? xStart + width : xStart,
       0
     );
-    grad.addColorStop(0, 'rgba(2, 6, 23, 0.92)');
+    grad.addColorStop(0, 'rgba(2, 6, 23, 0.94)');
     grad.addColorStop(1, accent);
 
     ctx.fillStyle = grad;
@@ -113,7 +239,6 @@ export function renderPinballArenaLayer(
     ctx.fill();
     ctx.stroke();
 
-    // Inner metallic highlight
     ctx.shadowBlur = 0;
     ctx.fillStyle = 'rgba(248, 250, 252, 0.25)';
     ctx.fillRect(x - 1.5, y1 + 6, 3, Math.max(8, y2 - y1 - 12));
@@ -125,97 +250,133 @@ export function renderPinballArenaLayer(
   drawRail(pinball.railX2, COURT_PADDING, pinball.holeTopY, '#3B82F6');
   drawRail(pinball.railX2, pinball.holeBottomY, COURT_HEIGHT - COURT_PADDING, '#3B82F6');
 
-  // 4. Stylized Irregular Zero-Gravity Meteors with Craters
-  for (const meteor of pinball.meteors) {
-    const scale = (0.55 + 0.45 * t) * (1 + meteor.hitFlash * 0.08);
-    const n = meteor.shape.length;
-
+  // 4. Angled Corner Funnel Guide Rails (guide balls down into flippers)
+  for (const fn of pinball.funnels) {
     ctx.save();
-    ctx.translate(meteor.x, meteor.y);
-    ctx.scale(scale, scale);
-
-    // Subtle zero-G halo / impact flash
-    ctx.shadowColor = meteor.hitFlash > 0.2 ? '#FACC15' : '#475569';
-    ctx.shadowBlur = meteor.hitFlash > 0.2 ? 22 : 10;
-
-    // Build rocky organic asteroid polygon rotated by meteor.angle
+    ctx.lineCap = 'round';
+    ctx.shadowColor = fn.hitFlash > 0.2 ? '#FEF08A' : fn.color;
+    ctx.shadowBlur = fn.hitFlash > 0.2 ? 16 : 8;
+    ctx.strokeStyle = fn.hitFlash > 0.3 ? '#FFFFFF' : fn.color;
+    ctx.lineWidth = fn.thickness;
     ctx.beginPath();
-    for (let i = 0; i < n; i++) {
-      const a = meteor.angle + (i / n) * Math.PI * 2;
-      const r = meteor.radius * meteor.shape[i];
-      const vx = Math.cos(a) * r;
-      const vy = Math.sin(a) * r;
-      if (i === 0) ctx.moveTo(vx, vy);
-      else ctx.lineTo(vx, vy);
-    }
-    ctx.closePath();
-
-    // Rocky mineral gradient (not a flat ball!)
-    const rockGrad = ctx.createRadialGradient(
-      -meteor.radius * 0.28,
-      -meteor.radius * 0.28,
-      meteor.radius * 0.12,
-      0,
-      0,
-      meteor.radius * 1.15
-    );
-    if (meteor.hitFlash > 0.35) {
-      rockGrad.addColorStop(0, '#E2E8F0');
-      rockGrad.addColorStop(0.55, '#64748B');
-      rockGrad.addColorStop(1, '#334155');
-    } else {
-      rockGrad.addColorStop(0, '#64748B');
-      rockGrad.addColorStop(0.55, '#334155');
-      rockGrad.addColorStop(1, '#1E293B');
-    }
-    ctx.fillStyle = rockGrad;
-    ctx.fill();
+    ctx.moveTo(fn.x1, fn.y1);
+    ctx.lineTo(fn.x2, fn.y2);
+    ctx.stroke();
 
     ctx.shadowBlur = 0;
+    ctx.strokeStyle = 'rgba(248, 250, 252, 0.55)';
     ctx.lineWidth = 2.2;
-    ctx.strokeStyle = meteor.hitFlash > 0.2 ? '#FACC15' : '#94A3B8';
-    ctx.stroke();
-
-    // Rotate inner rock surface details (facets & craters) with the meteor
-    ctx.rotate(meteor.angle);
-
-    // Subtle mineral fracture ridge lines
-    ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
-    ctx.lineWidth = 1.3;
     ctx.beginPath();
-    ctx.moveTo(-meteor.radius * 0.52, -meteor.radius * 0.08);
-    ctx.lineTo(-meteor.radius * 0.12, meteor.radius * 0.12);
-    ctx.lineTo(meteor.radius * 0.42, -meteor.radius * 0.16);
+    ctx.moveTo(fn.x1, fn.y1);
+    ctx.lineTo(fn.x2, fn.y2);
     ctx.stroke();
-
-    // Shaded craters (matching concept sketch!)
-    for (const crater of meteor.craters) {
-      const cx = crater.ox * meteor.radius;
-      const cy = crater.oy * meteor.radius;
-      const cr = crater.r * meteor.radius;
-
-      ctx.beginPath();
-      ctx.arc(cx, cy, cr, 0, Math.PI * 2);
-      ctx.fillStyle = '#0F172A';
-      ctx.fill();
-
-      // Crater inner floor shadow & bright lip
-      ctx.beginPath();
-      ctx.arc(cx + cr * 0.14, cy + cr * 0.14, cr * 0.72, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(30, 41, 59, 0.85)';
-      ctx.fill();
-
-      ctx.beginPath();
-      ctx.arc(cx, cy, cr, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
-    }
-
     ctx.restore();
   }
 
-  // 5. Pinball Catapult Flippers ("pás / palhetas")
+  // 5. Diamond Geometric Deflector Shapes
+  for (const dm of pinball.diamonds) {
+    const scale = (0.6 + 0.4 * t) * (1 + dm.hitFlash * 0.14);
+    ctx.save();
+    ctx.translate(dm.x, dm.y);
+    ctx.scale(scale, scale);
+
+    ctx.shadowColor = dm.hitFlash > 0.2 ? '#FACC15' : dm.color;
+    ctx.shadowBlur = dm.hitFlash > 0.2 ? 22 : 11;
+
+    ctx.beginPath();
+    ctx.moveTo(0, -dm.ry);
+    ctx.lineTo(dm.rx, 0);
+    ctx.lineTo(0, dm.ry);
+    ctx.lineTo(-dm.rx, 0);
+    ctx.closePath();
+
+    ctx.fillStyle = dm.hitFlash > 0.35 ? '#FDE047' : '#1E1B4B';
+    ctx.fill();
+    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = dm.hitFlash > 0.2 ? '#FFFFFF' : dm.color;
+    ctx.stroke();
+
+    // Inner faceted diamond core
+    ctx.shadowBlur = 0;
+    ctx.beginPath();
+    ctx.moveTo(0, -dm.ry * 0.52);
+    ctx.lineTo(dm.rx * 0.52, 0);
+    ctx.lineTo(0, dm.ry * 0.52);
+    ctx.lineTo(-dm.rx * 0.52, 0);
+    ctx.closePath();
+    ctx.fillStyle = dm.color;
+    ctx.globalAlpha = t * 0.45;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 6. Triangular Neon Slingshot Obstacles
+  for (const tr of pinball.triangles) {
+    ctx.save();
+    ctx.shadowColor = tr.hitFlash > 0.2 ? '#FACC15' : tr.color;
+    ctx.shadowBlur = tr.hitFlash > 0.2 ? 20 : 10;
+
+    ctx.beginPath();
+    tr.points.forEach((pt, idx) => {
+      if (idx === 0) ctx.moveTo(pt.x, pt.y);
+      else ctx.lineTo(pt.x, pt.y);
+    });
+    ctx.closePath();
+
+    ctx.fillStyle = tr.hitFlash > 0.3 ? 'rgba(250, 204, 21, 0.35)' : 'rgba(15, 23, 42, 0.9)';
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = tr.hitFlash > 0.2 ? '#FFFFFF' : tr.color;
+    ctx.stroke();
+
+    // Highlight active slingshot kick face
+    const pA = tr.points[tr.kickFaceEdge];
+    const pB = tr.points[(tr.kickFaceEdge + 1) % 3];
+    ctx.strokeStyle = tr.hitFlash > 0.2 ? '#FEF08A' : '#F8FAFC';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(pA.x, pA.y);
+    ctx.lineTo(pB.x, pB.y);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 7. Classic Concentric Neon Pop Bumpers
+  for (const b of pinball.bumpers) {
+    const scale = (0.58 + 0.42 * t) * (1 + b.hitFlash * 0.16);
+    ctx.save();
+    ctx.translate(b.x, b.y);
+    ctx.scale(scale, scale);
+
+    ctx.shadowColor = b.hitFlash > 0.2 ? '#FACC15' : b.color;
+    ctx.shadowBlur = b.hitFlash > 0.2 ? 24 : 12;
+
+    // Outer bumper ring
+    ctx.beginPath();
+    ctx.arc(0, 0, b.radius, 0, Math.PI * 2);
+    ctx.fillStyle = b.hitFlash > 0.3 ? '#FEF08A' : '#1E293B';
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = b.hitFlash > 0.2 ? '#FFFFFF' : b.color;
+    ctx.stroke();
+
+    // Mid bright arcade ring
+    ctx.shadowBlur = 0;
+    ctx.beginPath();
+    ctx.arc(0, 0, b.radius * 0.68, 0, Math.PI * 2);
+    ctx.strokeStyle = '#F8FAFC';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Inner glowing bumper cap
+    ctx.beginPath();
+    ctx.arc(0, 0, b.radius * 0.42, 0, Math.PI * 2);
+    ctx.fillStyle = b.hitFlash > 0.2 ? '#FFFFFF' : b.color;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 8. Pinball Catapult Flippers ("pás / palhetas")
   for (const flipper of pinball.flippers) {
     const tipX = flipper.pivotX + Math.cos(flipper.angle) * flipper.length;
     const tipY = flipper.pivotY + Math.sin(flipper.angle) * flipper.length;
@@ -226,7 +387,6 @@ export function renderPinballArenaLayer(
     ctx.shadowColor = flipper.flash > 0.2 ? '#FACC15' : baseColor;
     ctx.shadowBlur = flipper.active || flipper.flash > 0.2 ? 16 : 8;
 
-    // Tapered flipper body (wide pivot hub -> sleek tip)
     const perpX = -Math.sin(flipper.angle);
     const perpY = Math.cos(flipper.angle);
     const rPivot = 8;
@@ -253,13 +413,11 @@ export function renderPinballArenaLayer(
     ctx.strokeStyle = flipper.active ? '#F8FAFC' : lightColor;
     ctx.stroke();
 
-    // Metallic pivot hub bolt
     ctx.shadowBlur = 0;
     ctx.beginPath();
     ctx.arc(flipper.pivotX, flipper.pivotY, 3.6, 0, Math.PI * 2);
     ctx.fillStyle = '#E2E8F0';
     ctx.fill();
-
     ctx.restore();
   }
 
@@ -307,6 +465,15 @@ export function renderPinballOverlay(
       putChar(2, startCol + i, banner[i], '#F8FAFC');
     }
 
+    // Center gravity ridge + directional indicators
+    for (let r = 3; r <= 22; r += 2) {
+      putChar(r, 40, '|', pinball.gravityFlipTimer > 0 ? '#FACC15' : '#A855F7');
+    }
+    putChar(12, 22, '<', '#FB7185');
+    putChar(12, 21, '<', '#FB7185');
+    putChar(12, 58, '>', '#60A5FA');
+    putChar(12, 59, '>', '#60A5FA');
+
     // Side rails & central hole markers in TUI
     const railCol1 = Math.round((pinball.railX1 / COURT_WIDTH) * (COLS - 1));
     const railCol2 = Math.round((pinball.railX2 / COURT_WIDTH) * (COLS - 1));
@@ -344,21 +511,28 @@ export function renderPinballOverlay(
       putChar(row, col, ch, f.side === 1 ? '#EF4444' : '#3B82F6');
     }
 
-    // Meteors in TUI
-    for (const m of pinball.meteors) {
-      const col = Math.round((m.x / COURT_WIDTH) * (COLS - 1));
-      const row = Math.round((m.y / COURT_HEIGHT) * (ROWS - 1));
-      const color = m.hitFlash > 0.2 ? '#FACC15' : '#94A3B8';
-      putChar(row, col - 1, '{', color);
-      putChar(row, col, '*', color);
-      putChar(row, col + 1, '}', color);
+    // Bumpers & Diamonds in TUI
+    for (const b of pinball.bumpers) {
+      const col = Math.round((b.x / COURT_WIDTH) * (COLS - 1));
+      const row = Math.round((b.y / COURT_HEIGHT) * (ROWS - 1));
+      const color = b.hitFlash > 0.2 ? '#FACC15' : b.color;
+      putChar(row, col - 1, '(', color);
+      putChar(row, col, 'O', color);
+      putChar(row, col + 1, ')', color);
+    }
+    for (const dm of pinball.diamonds) {
+      const col = Math.round((dm.x / COURT_WIDTH) * (COLS - 1));
+      const row = Math.round((dm.y / COURT_HEIGHT) * (ROWS - 1));
+      const color = dm.hitFlash > 0.2 ? '#FACC15' : dm.color;
+      putChar(row, col - 1, '<', color);
+      putChar(row, col, '>', color);
     }
 
     ctx.restore();
     return;
   }
 
-  // Arcade HD Top Pinball Score & Timer Pill (goals in opponent's hole)
+  // Arcade HD Top Pinball Score & Timer Pill
   ctx.globalAlpha = t;
 
   ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';

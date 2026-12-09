@@ -70,7 +70,7 @@ export function RulesView({ onBack }: RulesViewProps) {
             <div className="flex items-start justify-between gap-4 border-b border-slate-800/80 pb-2.5">
               <span className="font-semibold text-slate-100">⚪ Modo Pinball</span>
               <span className="text-right text-xs text-slate-400">
-                Orbe de bolinha branca: ativa duelo espacial de Pinball com meteoros em gravidade zero e pás laterais. Quem derrubar no buraco rival (até 3 gols ou 22s) ganha +2 pts!
+                Orbe de bolinha branca: ativa mesa horizontal de Pinball com gravidade dupla que inverte de direção quando a bola cruza o centro, além de bumpers, triângulos, losangos e pás laterais. Quem derrubar no buraco rival (até 3 gols ou 24s) ganha +2 pts!
               </span>
             </div>
             <div className="flex items-start justify-between gap-4 border-b border-slate-800/80 pb-2.5">

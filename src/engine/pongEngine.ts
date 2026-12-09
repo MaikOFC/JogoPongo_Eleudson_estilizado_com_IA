@@ -18,10 +18,12 @@ import {
   stepTetrisDuel,
 } from './tetrisEngine';
 import {
+  applyPinballGravityAndFlip,
   applyPinballSnapshot,
   collideBallWithPinballTable,
   createPinballModeState,
   extractPinballSnapshot,
+  PINBALL_CENTER_X,
   PINBALL_MAX_SPEED,
   stepPinballMode,
 } from './pinballEngine';
@@ -101,8 +103,15 @@ function createPaddle(x: number, side: 1 | 2): Paddle {
   };
 }
 
-function createBall(id: number, dir: 1 | -1, speed = BALL_BASE_SPEED): Ball {
-  const angle = Math.random() * 0.56 - 0.28;
+function createBall(
+  id: number,
+  dir: 1 | -1,
+  speed = BALL_BASE_SPEED,
+  angledForPinball = false
+): Ball {
+  const angle = angledForPinball
+    ? (Math.random() < 0.5 ? 1 : -1) * (0.4 + Math.random() * 0.42)
+    : Math.random() * 0.56 - 0.28;
   return {
     id,
     x: COURT_WIDTH / 2,
@@ -168,6 +177,7 @@ export function createInitialWorld(
     world.pinball = createPinballModeState();
     world.pinballTriggeredCount = 1;
     world.serveTimer = 0.45;
+    world.balls = [createBall(1, dir, 520, true)];
   } else if (testMode === 'TETRIS_DUEL') {
     world.tetris = createTetrisDuelState();
     world.tetrisTriggeredCount = 1;
@@ -693,7 +703,7 @@ function applyPowerUp(
     world.shakeTimer = 0.2;
     world.shakeIntensity = 6;
     world.balls = [
-      createBall(world.nextEntityId++, receiver === 1 ? 1 : -1, BALL_BASE_SPEED),
+      createBall(world.nextEntityId++, receiver === 1 ? 1 : -1, 520, true),
     ];
     spawnParticles(world, orb.x, orb.y, '#FFFFFF', 28, 1.35);
     addCallout(world, orb.x, orb.y - 16, meta.label, meta.color);
@@ -898,7 +908,7 @@ export function stepWorld(
     return { matchEnded: false };
   }
 
-  // If Pinball Mode is active, step flippers, zero-G meteors & hole-duel timer
+  // If Pinball Mode is active, step flippers, bumpers, obstacles & hole-duel timer
   if (world.pinball && !attractMode) {
     const { completed, winner } = stepPinballMode(
       world.pinball,
@@ -1085,6 +1095,21 @@ export function stepWorld(
       ball.trail.shift();
     }
 
+    if (world.pinball) {
+      const flipEvt = applyPinballGravityAndFlip(world.pinball, ball, dt, attractMode);
+      if (flipEvt?.flipped) {
+        const fxColor = flipEvt.toRight ? '#38BDF8' : '#FB7185';
+        spawnParticles(world, PINBALL_CENTER_X, ball.y, fxColor, 16, 1.25);
+        spawnParticles(world, PINBALL_CENTER_X, ball.y, '#FFFFFF', 8, 1.0);
+        world.shakeTimer = Math.max(world.shakeTimer, 0.09);
+        world.shakeIntensity = Math.max(world.shakeIntensity, 3);
+      }
+      world.stats.maxSpeedKmh = Math.max(
+        world.stats.maxSpeedKmh,
+        Math.round(ball.speed * 0.18)
+      );
+    }
+
     for (let step = 0; step < SUBSTEPS; step++) {
       ball.x += ball.vx * subDt;
       ball.y += ball.vy * subDt;
@@ -1094,17 +1119,29 @@ export function stepWorld(
       const maxY = COURT_HEIGHT - COURT_PADDING - ball.radius;
       if (ball.y <= minY) {
         ball.y = minY;
-        ball.vy = Math.abs(ball.vy);
+        if (world.pinball) {
+          ball.vy = Math.abs(ball.vy) * 0.85;
+          ball.vx *= 0.985;
+          ball.speed = Math.hypot(ball.vx, ball.vy);
+        } else {
+          ball.vy = Math.abs(ball.vy);
+        }
         spawnParticles(world, ball.x, minY, '#06B6D4', 6, 0.65);
         if (!attractMode) soundFX.playWallBounce();
       } else if (ball.y >= maxY) {
         ball.y = maxY;
-        ball.vy = -Math.abs(ball.vy);
+        if (world.pinball) {
+          ball.vy = -Math.abs(ball.vy) * 0.85;
+          ball.vx *= 0.985;
+          ball.speed = Math.hypot(ball.vx, ball.vy);
+        } else {
+          ball.vy = -Math.abs(ball.vy);
+        }
         spawnParticles(world, ball.x, maxY, '#06B6D4', 6, 0.65);
         if (!attractMode) soundFX.playWallBounce();
       }
 
-      // Pinball Table Collisions (rails, catapult flippers & zero-G meteors)
+      // Pinball Table Collisions (rails, catapult flippers, bumpers & geometric obstacles)
       if (world.pinball) {
         const tableHit = collideBallWithPinballTable(
           world.pinball,
@@ -1113,17 +1150,21 @@ export function stepWorld(
           attractMode
         );
         if (tableHit) {
+          const bigHit = tableHit.kind === 'FLIPPER' || tableHit.kind === 'BUMPER';
           spawnParticles(
             world,
             tableHit.hitX,
             tableHit.hitY,
             tableHit.color,
-            tableHit.kind === 'FLIPPER' ? 14 : 10,
-            tableHit.kind === 'FLIPPER' ? 1.25 : 1.05
+            bigHit ? 14 : 10,
+            bigHit ? 1.25 : 1.05
           );
           if (tableHit.kind === 'FLIPPER') {
             world.shakeTimer = 0.08;
             world.shakeIntensity = 3.5;
+          } else if (tableHit.kind === 'BUMPER') {
+            world.shakeTimer = Math.max(world.shakeTimer, 0.05);
+            world.shakeIntensity = Math.max(world.shakeIntensity, 2.2);
           }
           const kmh = Math.round(ball.speed * 0.18);
           world.stats.maxSpeedKmh = Math.max(world.stats.maxSpeedKmh, kmh);
@@ -1337,7 +1378,7 @@ export function stepWorld(
       }
 
       // Shield Check (Left)
-      if (ball.x - ball.radius <= COURT_PADDING + 8 && ball.vx < 0 && world.p1.hasShield) {
+      if (!world.pinball && ball.x - ball.radius <= COURT_PADDING + 8 && ball.vx < 0 && world.p1.hasShield) {
         world.p1.hasShield = false;
         ball.x = COURT_PADDING + 10 + ball.radius;
         ball.vx = Math.abs(ball.vx);
@@ -1348,6 +1389,7 @@ export function stepWorld(
 
       // Shield Check (Right)
       if (
+        !world.pinball &&
         ball.x + ball.radius >= COURT_WIDTH - COURT_PADDING - 8 &&
         ball.vx > 0 &&
         world.p2.hasShield
@@ -1442,7 +1484,12 @@ export function stepWorld(
   if (world.balls.length === 0) {
     world.stats.currentRally = 0;
     world.serveTimer = attractMode ? 0.2 : world.pinball ? 0.55 : 0.65;
-    world.balls.push(createBall(world.nextEntityId++, world.serveDirection, BALL_BASE_SPEED));
+    if (world.pinball) {
+      world.pinball.ballSide = null;
+      world.balls.push(createBall(world.nextEntityId++, world.serveDirection, 520, true));
+    } else {
+      world.balls.push(createBall(world.nextEntityId++, world.serveDirection, BALL_BASE_SPEED));
+    }
   }
 
   return { matchEnded: false };

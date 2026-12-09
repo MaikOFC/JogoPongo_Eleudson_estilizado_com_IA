@@ -92,6 +92,18 @@ export function RulesView({ onBack }: RulesViewProps) {
               </span>
             </div>
             <div className="flex items-start justify-between gap-4 border-b border-slate-800/80 pb-2.5">
+              <span className="font-semibold text-green-400">🐸 Pet Sapinho</span>
+              <span className="text-right text-xs text-slate-400">
+                Engole a bola e cospe junto com 2 vitórias-régias que ficam no meio da quadra desviando o trajeto da bola.
+              </span>
+            </div>
+            <div className="flex items-start justify-between gap-4 border-b border-slate-800/80 pb-2.5">
+              <span className="font-semibold text-slate-300">🧱 Muro Raivoso</span>
+              <span className="text-right text-xs text-slate-400">
+                Parede de concreto com cara raivosa que protege 1/3 do gol aliado por 7 segundos.
+              </span>
+            </div>
+            <div className="flex items-start justify-between gap-4 border-b border-slate-800/80 pb-2.5">
               <span className="font-semibold text-amber-400">×2 Bola Dupla</span>
               <span className="text-right text-xs text-slate-400">
                 Duplica a(s) bola(s) em jogo para múltiplas bolas simultâneas na arena.

@@ -85,9 +85,22 @@ class SoundFX {
     this.tone(520, 0.15, 'triangle', 0.16, 780);
   }
 
+  public playShieldActivate(): void {
+    // Discreet crystalline energy shield chime
+    this.tone(392, 0.14, 'sine', 0.12, 587);
+    setTimeout(() => this.tone(587, 0.18, 'triangle', 0.11, 880), 60);
+    setTimeout(() => this.tone(1174, 0.16, 'sine', 0.06, 1318), 110);
+  }
+
   public playPowerUp(): void {
     this.tone(440, 0.09, 'sine', 0.14, 660);
     setTimeout(() => this.tone(660, 0.12, 'sine', 0.14, 880), 65);
+  }
+
+  public playPetPlush(): void {
+    // Cute soft plushie toy squeak ("barulho de pelúcia")
+    this.tone(580, 0.075, 'sine', 0.15, 980);
+    setTimeout(() => this.tone(860, 0.095, 'triangle', 0.13, 640), 70);
   }
 
   public playPetCatch(): void {
@@ -97,6 +110,20 @@ class SoundFX {
   public playPetSpit(): void {
     this.tone(860, 0.14, 'sawtooth', 0.17, 290);
     this.tone(540, 0.1, 'triangle', 0.14, 1140);
+  }
+
+  public playFrogRibbit(): void {
+    this.tone(190, 0.07, 'sawtooth', 0.13, 340);
+    setTimeout(() => this.tone(240, 0.09, 'triangle', 0.14, 420), 65);
+  }
+
+  public playLilyPadBounce(): void {
+    this.tone(310, 0.08, 'sine', 0.13, 520);
+  }
+
+  public playConcreteWallHit(): void {
+    this.tone(135, 0.12, 'triangle', 0.18, 65);
+    this.tone(95, 0.1, 'square', 0.08, 55);
   }
 
   public playScore(isPlayer1: boolean): void {

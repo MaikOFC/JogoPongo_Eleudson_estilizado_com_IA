@@ -34,6 +34,7 @@ import {
   MatchStats,
   OnlineRole,
   OnlineStatus,
+  SpecialTestMode,
   WorldSnapshot,
   WorldState,
 } from '../types/game';
@@ -55,6 +56,7 @@ interface GameCanvasViewProps {
   config: GameConfig;
   gameState: GameState;
   matchKey: number;
+  testMode?: SpecialTestMode | null;
   onlineRole: OnlineRole;
   onlineStatus: OnlineStatus;
   onlineRoomCode: string;
@@ -135,6 +137,7 @@ export function GameCanvasView({
   config,
   gameState,
   matchKey,
+  testMode = null,
   onlineRole,
   onlineStatus,
   onlineRoomCode,
@@ -151,7 +154,9 @@ export function GameCanvasView({
   onSendOnlineControl,
 }: GameCanvasViewProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const worldRef = useRef<WorldState>(createInitialWorld(config));
+  const worldRef = useRef<WorldState>(createInitialWorld(config, testMode));
+  const testModeRef = useRef<SpecialTestMode | null>(testMode);
+  testModeRef.current = testMode;
   const keysRef = useRef<Set<string>>(new Set());
   const keySmashRef = useRef<{ p1: boolean; p2: boolean }>({ p1: false, p2: false });
   const keyRotateRef = useRef<{ p1: boolean; p2: boolean }>({ p1: false, p2: false });
@@ -197,11 +202,18 @@ export function GameCanvasView({
   });
 
   useEffect(() => {
-    worldRef.current = createInitialWorld(configRef.current);
+    worldRef.current = createInitialWorld(configRef.current, testModeRef.current);
     reportedEndRef.current = false;
     pointerYRef.current = null;
     pendingSnapshotRef.current = null;
     soundFX.stopTetrisMusic();
+    if (testModeRef.current === 'PINBALL_MODE') {
+      soundFX.playPinballStart();
+    } else if (testModeRef.current === 'TETRIS_DUEL') {
+      soundFX.playTetrisIntro();
+    } else if (testModeRef.current === 'PACMAN_DUEL') {
+      soundFX.playPacManIntro();
+    }
     setHud(buildSnapshot(worldRef.current));
   }, [matchKey, pendingSnapshotRef]);
 

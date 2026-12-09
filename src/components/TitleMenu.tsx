@@ -6,6 +6,7 @@ import {
   Code2,
   Copy,
   Cpu,
+  FlaskConical,
   Gamepad2,
   Globe,
   History,
@@ -32,6 +33,7 @@ import {
   GameConfig,
   OnlineRole,
   OnlineStatus,
+  SpecialTestMode,
 } from '../types/game';
 import { getConnectedGamepads } from '../utils/gamepad';
 import { soundFX } from '../utils/sound';
@@ -46,6 +48,7 @@ type MenuStep =
   | 'LOCAL_CPU'
   | 'LOCAL_2P_INPUT'
   | 'LOCAL_2P_GAMEPAD'
+  | 'TEST_MODES'
   | 'SETTINGS';
 
 interface TitleMenuProps {
@@ -56,6 +59,7 @@ interface TitleMenuProps {
   onlineRole: OnlineRole;
   onChangeConfig: (patch: Partial<GameConfig>) => void;
   onStartGame: (overrideMode?: GameConfig['mode']) => void;
+  onStartTestMode: (testMode: SpecialTestMode, opponentMode: 'CPU' | 'LOCAL_2P') => void;
   onCreateOnlineRoom: () => void;
   onJoinOnlineRoom: (code: string) => void;
   onCancelOnline: () => void;
@@ -78,6 +82,7 @@ export function TitleMenu({
   onlineRole,
   onChangeConfig,
   onStartGame,
+  onStartTestMode,
   onCreateOnlineRoom,
   onJoinOnlineRoom,
   onCancelOnline,
@@ -91,6 +96,9 @@ export function TitleMenu({
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [copied, setCopied] = useState(false);
   const [gamepadCount, setGamepadCount] = useState(0);
+  const [testOpponent, setTestOpponent] = useState<'CPU' | 'LOCAL_2P'>(
+    config.mode === 'LOCAL_2P' ? 'LOCAL_2P' : 'CPU'
+  );
 
   // Sync audio volume & enabled state
   useEffect(() => {
@@ -233,6 +241,15 @@ export function TitleMenu({
               >
                 <BookOpen className="h-4 w-4 text-slate-400" />
                 <span>Regras</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setStep('TEST_MODES')}
+                className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-slate-700/80 bg-slate-900/70 px-5 py-3 text-sm font-semibold text-slate-200 transition-colors duration-150 hover:border-slate-500 hover:bg-slate-800/80"
+              >
+                <FlaskConical className="h-4 w-4 text-slate-400" />
+                <span>Modo de Teste (Modos Especiais)</span>
               </button>
             </div>
 
@@ -808,6 +825,136 @@ export function TitleMenu({
               <Play className="h-4 w-4 fill-current" />
               <span>Começar Partida</span>
             </button>
+          </div>
+        )}
+
+        {/* TEST MODES SCREEN (PINBALL, TETRIS, PAC-MAN, POWER-UPS) */}
+        {step === 'TEST_MODES' && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => handleBack('ROOT')}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-slate-100"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                <span>Voltar</span>
+              </button>
+              <h2 className="font-display text-2xl font-bold text-slate-100">
+                Modo de Teste
+              </h2>
+              <span className="w-12" />
+            </div>
+
+            <div className="flex rounded-lg border border-slate-800 bg-slate-900 p-1">
+              <button
+                type="button"
+                onClick={() => setTestOpponent('CPU')}
+                className={`flex-1 rounded-md py-1.5 text-xs font-semibold transition-colors ${
+                  testOpponent === 'CPU'
+                    ? 'bg-slate-700 text-slate-100'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Contra CPU
+              </button>
+              <button
+                type="button"
+                onClick={() => setTestOpponent('LOCAL_2P')}
+                className={`flex-1 rounded-md py-1.5 text-xs font-semibold transition-colors ${
+                  testOpponent === 'LOCAL_2P'
+                    ? 'bg-slate-700 text-slate-100'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                2 Jogadores (Local)
+              </button>
+            </div>
+
+            {testOpponent === 'CPU' && (
+              <div className="flex rounded-lg border border-slate-800 bg-slate-900/70 p-1">
+                {DIFFICULTY_OPTIONS.map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => onChangeConfig({ difficulty: d.id })}
+                    className={`flex-1 rounded-md py-1 text-[11px] font-medium transition-colors ${
+                      config.difficulty === d.id
+                        ? 'bg-slate-700 text-cyan-300'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {d.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={() => onStartTestMode('PINBALL_MODE', testOpponent)}
+                className="flex w-full items-center justify-between rounded-xl border border-slate-700 bg-slate-900/80 px-4 py-3 text-left transition-colors hover:border-slate-300 hover:bg-slate-800/80"
+              >
+                <div>
+                  <div className="text-sm font-bold text-slate-100">
+                    ⚪ Testar Modo Pinball
+                  </div>
+                  <div className="text-xs text-slate-400">
+                    Bumpers ativos no centro da quadra + som clássico
+                  </div>
+                </div>
+                <Play className="h-4 w-4 shrink-0 text-slate-300" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onStartTestMode('TETRIS_DUEL', testOpponent)}
+                className="flex w-full items-center justify-between rounded-xl border border-purple-500/40 bg-slate-900/80 px-4 py-3 text-left transition-colors hover:border-purple-400 hover:bg-purple-500/10"
+              >
+                <div>
+                  <div className="text-sm font-bold text-purple-300">
+                    ▦ Testar Duelo de Tetris
+                  </div>
+                  <div className="text-xs text-slate-400">
+                    Disputa direta em dois tabuleiros com próxima peça
+                  </div>
+                </div>
+                <Play className="h-4 w-4 shrink-0 text-purple-300" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onStartTestMode('PACMAN_DUEL', testOpponent)}
+                className="flex w-full items-center justify-between rounded-xl border border-yellow-500/40 bg-slate-900/80 px-4 py-3 text-left transition-colors hover:border-yellow-400 hover:bg-yellow-500/10"
+              >
+                <div>
+                  <div className="text-sm font-bold text-yellow-300">
+                    ᗧ Testar Duelo Pac-Man
+                  </div>
+                  <div className="text-xs text-slate-400">
+                    Labirinto com túnel e raio exclusivo do fantasma
+                  </div>
+                </div>
+                <Play className="h-4 w-4 shrink-0 text-yellow-300" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onStartTestMode('ALL_POWERUPS', testOpponent)}
+                className="flex w-full items-center justify-between rounded-xl border border-cyan-500/40 bg-slate-900/80 px-4 py-3 text-left transition-colors hover:border-cyan-400 hover:bg-cyan-500/10"
+              >
+                <div>
+                  <div className="text-sm font-bold text-cyan-300">
+                    ⚡ Testar Orbes de Power-Up
+                  </div>
+                  <div className="text-xs text-slate-400">
+                    Inicia já com orbes na quadra e respawn acelerado
+                  </div>
+                </div>
+                <Play className="h-4 w-4 shrink-0 text-cyan-300" />
+              </button>
+            </div>
           </div>
         )}
 

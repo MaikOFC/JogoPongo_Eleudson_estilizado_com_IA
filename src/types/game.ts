@@ -26,9 +26,17 @@ export type PowerUpType =
   | 'SHIELD'
   | 'TURBO_BALL'
   | 'GUARDIAN_PET'
+  | 'FROG_PET'
+  | 'WALL_PET'
   | 'TETRIS_DUEL'
   | 'PINBALL_MODE'
   | 'PACMAN_DUEL';
+
+export type SpecialTestMode =
+  | 'PINBALL_MODE'
+  | 'TETRIS_DUEL'
+  | 'PACMAN_DUEL'
+  | 'ALL_POWERUPS';
 
 export type TetrominoId = 'I' | 'O' | 'T' | 'S' | 'Z' | 'J' | 'L';
 
@@ -141,14 +149,51 @@ export interface GameConfig {
   gamepadMode: GamepadMode;
 }
 
+export type PetKind = 'CLASSIC' | 'FROG';
+
 export interface GuardianPet {
   active: boolean;
+  kind: PetKind;
   x: number;
   y: number;
   holdingBallId: number | null;
   holdTimer: number; // Counts down from 1.5s to 0
   spitCooldown: number;
   aimOffsetY: number;
+}
+
+export interface LilyPadObstacle {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  angle: number;
+  ttl: number;
+  hitFlash: number;
+}
+
+export interface ConcreteWallBarrier {
+  side: 1 | 2;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  timer: number;
+  duration: number;
+  hitFlash: number;
+}
+
+export interface PerimeterFireEffect {
+  id: number;
+  startSide: 1 | 2;
+  progress: number; // 0 to 1
+}
+
+export interface ShieldPopupEffect {
+  id: number;
+  x: number;
+  y: number;
+  progress: number; // 0 to 1
 }
 
 export interface Paddle {
@@ -242,6 +287,10 @@ export interface WorldState {
   shakeIntensity: number;
   winner: 1 | 2 | null;
   nextEntityId: number;
+  lilyPads: LilyPadObstacle[];
+  wallBarriers: ConcreteWallBarrier[];
+  perimeterFires: PerimeterFireEffect[];
+  shieldPopups: ShieldPopupEffect[];
   tetris: TetrisDuelState | null;
   tetrisTriggeredCount: number;
   pinball: PinballModeState | null;
@@ -381,6 +430,10 @@ export interface WorldSnapshot {
   shakeTimer: number;
   shakeIntensity: number;
   winner: 1 | 2 | null;
+  lilyPads: LilyPadObstacle[];
+  wallBarriers: ConcreteWallBarrier[];
+  perimeterFires: PerimeterFireEffect[];
+  shieldPopups: ShieldPopupEffect[];
   tetris: TetrisDuelSnapshot | null;
   pinball: PinballModeSnapshot | null;
   pacman: PacManDuelSnapshot | null;

@@ -6,6 +6,7 @@ import {
   Paddle,
   PowerUpOrb,
   PowerUpType,
+  SpecialTestMode,
   WorldSnapshot,
   WorldState,
 } from '../types/game';
@@ -49,6 +50,8 @@ const POWERUP_TYPES: PowerUpType[] = [
   'MULTI_BALL',
   'TURBO_BALL',
   'GUARDIAN_PET',
+  'FROG_PET',
+  'WALL_PET',
   'EXPAND_PADDLE',
   'SHIELD',
   'TETRIS_DUEL',
@@ -64,6 +67,8 @@ const POWERUP_LABELS: Record<PowerUpType, { label: string; color: string }> = {
   SHIELD: { label: 'Escudo', color: '#06B6D4' },
   TURBO_BALL: { label: 'Vel. Extrema!', color: '#F97316' },
   GUARDIAN_PET: { label: 'Pet Guardião!', color: '#F472B6' },
+  FROG_PET: { label: 'Pet Sapinho!', color: '#4ADE80' },
+  WALL_PET: { label: 'Muro Raivoso!', color: '#94A3B8' },
   TETRIS_DUEL: { label: 'Modo Tetris!', color: '#C084FC' },
   PINBALL_MODE: { label: 'Modo Pinball!', color: '#F8FAFC' },
   PACMAN_DUEL: { label: 'Duelo Pac-Man!', color: '#FACC15' },
@@ -84,6 +89,7 @@ function createPaddle(x: number, side: 1 | 2): Paddle {
     hitFlash: 0,
     pet: {
       active: false,
+      kind: 'CLASSIC',
       x: side === 1 ? x + PADDLE_WIDTH + 32 : x - 32,
       y: COURT_HEIGHT / 2,
       holdingBallId: null,
@@ -112,9 +118,12 @@ function createBall(id: number, dir: 1 | -1, speed = BALL_BASE_SPEED): Ball {
   };
 }
 
-export function createInitialWorld(config: GameConfig): WorldState {
+export function createInitialWorld(
+  config: GameConfig,
+  testMode: SpecialTestMode | null = null
+): WorldState {
   const dir: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
-  return {
+  const world: WorldState = {
     p1: createPaddle(PADDLE_OFFSET_X, 1),
     p2: createPaddle(COURT_WIDTH - PADDLE_OFFSET_X - PADDLE_WIDTH, 2),
     balls: [createBall(1, dir, BALL_BASE_SPEED)],
@@ -142,6 +151,10 @@ export function createInitialWorld(config: GameConfig): WorldState {
     shakeIntensity: 0,
     winner: null,
     nextEntityId: 2,
+    lilyPads: [],
+    wallBarriers: [],
+    perimeterFires: [],
+    shieldPopups: [],
     tetris: null,
     tetrisTriggeredCount: 0,
     pinball: null,
@@ -149,6 +162,64 @@ export function createInitialWorld(config: GameConfig): WorldState {
     pacman: null,
     pacmanTriggeredCount: 0,
   };
+
+  if (testMode === 'PINBALL_MODE') {
+    world.pinball = createPinballModeState();
+    world.pinballTriggeredCount = 1;
+    world.serveTimer = 0.25;
+    world.balls.push(createBall(world.nextEntityId++, dir === 1 ? -1 : 1, BALL_BASE_SPEED));
+  } else if (testMode === 'TETRIS_DUEL') {
+    world.tetris = createTetrisDuelState();
+    world.tetrisTriggeredCount = 1;
+    world.serveTimer = 0;
+  } else if (testMode === 'PACMAN_DUEL') {
+    world.pacman = createPacManDuelState();
+    world.pacmanTriggeredCount = 1;
+    world.serveTimer = 0;
+  } else if (testMode === 'ALL_POWERUPS') {
+    world.serveTimer = 0.3;
+    world.orbSpawnTimer = 1.5;
+    world.orbs.push(
+      {
+        id: world.nextEntityId++,
+        type: 'TURBO_BALL',
+        x: COURT_WIDTH * 0.45,
+        y: COURT_HEIGHT * 0.24,
+        radius: 17,
+        pulsePhase: 0,
+        ttl: 24,
+      },
+      {
+        id: world.nextEntityId++,
+        type: 'SHIELD',
+        x: COURT_WIDTH * 0.55,
+        y: COURT_HEIGHT * 0.42,
+        radius: 17,
+        pulsePhase: 0.8,
+        ttl: 24,
+      },
+      {
+        id: world.nextEntityId++,
+        type: 'FROG_PET',
+        x: COURT_WIDTH * 0.45,
+        y: COURT_HEIGHT * 0.59,
+        radius: 17,
+        pulsePhase: 1.6,
+        ttl: 24,
+      },
+      {
+        id: world.nextEntityId++,
+        type: 'WALL_PET',
+        x: COURT_WIDTH * 0.55,
+        y: COURT_HEIGHT * 0.76,
+        radius: 17,
+        pulsePhase: 2.4,
+        ttl: 24,
+      }
+    );
+  }
+
+  return world;
 }
 
 function spawnParticles(
@@ -373,10 +444,16 @@ function updateGuardianPet(
           ball.x = pet.x;
           ball.y = pet.y;
           ball.trail = [];
-          spawnParticles(world, pet.x, pet.y, '#F472B6', 14, 1.0);
+          const isFrog = pet.kind === 'FROG';
+          const color = isFrog ? '#4ADE80' : '#F472B6';
+          spawnParticles(world, pet.x, pet.y, color, 14, 1.0);
           if (!attractMode) {
-            addCallout(world, pet.x, pet.y - 24, 'Pet 1,5s!', '#F472B6');
-            soundFX.playPetCatch();
+            addCallout(world, pet.x, pet.y - 24, isFrog ? 'Sapinho!' : 'Pet 1,5s!', color);
+            if (isFrog) {
+              soundFX.playFrogRibbit();
+            } else {
+              soundFX.playPetCatch();
+            }
           }
           break;
         }
@@ -400,6 +477,7 @@ function updateGuardianPet(
 
     if (pet.holdTimer <= 0) {
       // Spit the ball rapidly in the aimed direction!
+      const isFrog = pet.kind === 'FROG';
       const dirX = side === 1 ? 1 : -1;
       const launchSpeed = Math.min(
         BALL_TURBO_MAX_SPEED,
@@ -425,13 +503,52 @@ function updateGuardianPet(
       pet.spitCooldown = 0.5;
       pet.active = false; // 1 catch-and-spit cycle per orb
 
+      if (isFrog) {
+        // Frog spits 2 Vitória-Régia lily pads into the middle of the map!
+        if (world.lilyPads.length > 4) {
+          world.lilyPads = world.lilyPads.slice(world.lilyPads.length - 4);
+        }
+        const midSpanY = COURT_HEIGHT - COURT_PADDING * 2;
+        const pad1Y = COURT_PADDING + 75 + Math.random() * (midSpanY * 0.28);
+        const pad2Y = COURT_HEIGHT - COURT_PADDING - 75 - Math.random() * (midSpanY * 0.28);
+        world.lilyPads.push(
+          {
+            id: world.nextEntityId++,
+            x: COURT_WIDTH * (0.41 + Math.random() * 0.18),
+            y: pad1Y,
+            radius: 24,
+            angle: Math.random() * Math.PI * 2,
+            ttl: 11,
+            hitFlash: 0,
+          },
+          {
+            id: world.nextEntityId++,
+            x: COURT_WIDTH * (0.41 + Math.random() * 0.18),
+            y: pad2Y,
+            radius: 24,
+            angle: Math.random() * Math.PI * 2,
+            ttl: 11,
+            hitFlash: 0,
+          }
+        );
+      }
+
       world.hitStopTimer = 0.035;
       world.shakeTimer = 0.18;
       world.shakeIntensity = 6.5;
-      spawnParticles(world, pet.x, pet.y, '#F472B6', 22, 1.45);
-      spawnParticles(world, pet.x, pet.y, '#FACC15', 14, 1.3);
+      spawnParticles(world, pet.x, pet.y, isFrog ? '#4ADE80' : '#F472B6', 22, 1.45);
+      spawnParticles(world, pet.x, pet.y, isFrog ? '#38BDF8' : '#FACC15', 14, 1.3);
       if (!attractMode) {
-        addCallout(world, pet.x, pet.y - 24, 'DISPARO!', '#F472B6');
+        addCallout(
+          world,
+          pet.x,
+          pet.y - 24,
+          isFrog ? 'VITÓRIA-RÉGIA!' : 'DISPARO!',
+          isFrog ? '#4ADE80' : '#F472B6'
+        );
+        if (isFrog) {
+          soundFX.playFrogRibbit();
+        }
         soundFX.playPetSpit();
       }
     }
@@ -456,6 +573,18 @@ function applyPowerUp(
     clampPaddle(paddle);
   } else if (orb.type === 'SHIELD') {
     paddle.hasShield = true;
+    world.shieldPopups.push({
+      id: world.nextEntityId++,
+      x: receiver === 1 ? COURT_PADDING + 76 : COURT_WIDTH - COURT_PADDING - 76,
+      y: Math.max(COURT_PADDING + 80, Math.min(COURT_HEIGHT - COURT_PADDING - 50, paddle.y + paddle.height / 2)),
+      progress: 0,
+    });
+    spawnParticles(world, orb.x, orb.y, meta.color, 18, 1.15);
+    addCallout(world, orb.x, orb.y - 14, meta.label, meta.color);
+    if (!silent) {
+      soundFX.playShieldActivate();
+    }
+    return;
   } else if (orb.type === 'TURBO_BALL') {
     for (const b of world.balls) {
       if (b.heldByPet !== null) continue;
@@ -467,6 +596,11 @@ function applyPowerUp(
       const kmh = Math.round(b.speed * 0.18);
       world.stats.maxSpeedKmh = Math.max(world.stats.maxSpeedKmh, kmh);
     }
+    world.perimeterFires.push({
+      id: world.nextEntityId++,
+      startSide: receiver,
+      progress: 0,
+    });
     world.shakeTimer = 0.14;
     world.shakeIntensity = 5;
   } else if (orb.type === 'MULTI_BALL') {
@@ -486,12 +620,48 @@ function applyPowerUp(
       clone.isTurbo = src.isTurbo;
       world.balls.push(clone);
     }
-  } else if (orb.type === 'GUARDIAN_PET') {
+  } else if (orb.type === 'GUARDIAN_PET' || orb.type === 'FROG_PET') {
     paddle.pet.active = true;
+    paddle.pet.kind = orb.type === 'FROG_PET' ? 'FROG' : 'CLASSIC';
     paddle.pet.holdingBallId = null;
     paddle.pet.holdTimer = 0;
     paddle.pet.spitCooldown = 0;
     paddle.pet.y = paddle.y + paddle.height / 2;
+    spawnParticles(world, orb.x, orb.y, meta.color, 18, 1.15);
+    addCallout(world, orb.x, orb.y - 14, meta.label, meta.color);
+    if (!silent) {
+      soundFX.playPetPlush();
+    }
+    return;
+  } else if (orb.type === 'WALL_PET') {
+    const wallH = (COURT_HEIGHT - COURT_PADDING * 2) / 3;
+    const wallW = 18;
+    const wallX =
+      receiver === 1 ? COURT_PADDING + 6 : COURT_WIDTH - COURT_PADDING - 6 - wallW;
+    const wallY = COURT_HEIGHT / 2 - wallH / 2;
+    const existing = world.wallBarriers.find((w) => w.side === receiver);
+    if (existing) {
+      existing.timer = 7.0;
+      existing.duration = 7.0;
+      existing.hitFlash = 1;
+    } else {
+      world.wallBarriers.push({
+        side: receiver,
+        x: wallX,
+        y: wallY,
+        width: wallW,
+        height: wallH,
+        timer: 7.0,
+        duration: 7.0,
+        hitFlash: 0,
+      });
+    }
+    spawnParticles(world, orb.x, orb.y, meta.color, 20, 1.2);
+    addCallout(world, orb.x, orb.y - 14, meta.label, meta.color);
+    if (!silent) {
+      soundFX.playPetPlush();
+    }
+    return;
   } else if (orb.type === 'TETRIS_DUEL' && !silent) {
     world.tetris = createTetrisDuelState();
     world.tetrisTriggeredCount += 1;
@@ -564,6 +734,32 @@ export function stepWorld(
   if (world.shakeTimer > 0) {
     world.shakeTimer = Math.max(0, world.shakeTimer - dt);
   }
+
+  world.perimeterFires = world.perimeterFires.filter((fx) => {
+    fx.progress += dt * 0.85;
+    return fx.progress < 1;
+  });
+
+  world.shieldPopups = world.shieldPopups.filter((sp) => {
+    sp.progress += dt * 1.05;
+    return sp.progress < 1;
+  });
+
+  world.lilyPads = world.lilyPads.filter((pad) => {
+    pad.ttl -= dt;
+    if (pad.hitFlash > 0) {
+      pad.hitFlash = Math.max(0, pad.hitFlash - dt * 4);
+    }
+    return pad.ttl > 0;
+  });
+
+  world.wallBarriers = world.wallBarriers.filter((wall) => {
+    wall.timer -= dt;
+    if (wall.hitFlash > 0) {
+      wall.hitFlash = Math.max(0, wall.hitFlash - dt * 4.5);
+    }
+    return wall.timer > 0;
+  });
 
   if (world.hitStopTimer > 0) {
     world.hitStopTimer = Math.max(0, world.hitStopTimer - dt);
@@ -902,6 +1098,35 @@ export function stepWorld(
         }
       }
 
+      // Vitória-Régia (Lily Pad) Collisions in middle of court
+      for (const pad of world.lilyPads) {
+        const dx = ball.x - pad.x;
+        const dy = ball.y - pad.y;
+        const minDist = ball.radius + pad.radius;
+        const distSq = dx * dx + dy * dy;
+        if (distSq <= minDist * minDist && distSq > 0.0001) {
+          const dist = Math.sqrt(distSq);
+          const nx = dx / dist;
+          const ny = dy / dist;
+          ball.x = pad.x + nx * (minDist + 1.5);
+          ball.y = pad.y + ny * (minDist + 1.5);
+
+          const dot = ball.vx * nx + ball.vy * ny;
+          let rvx = ball.vx - 2 * dot * nx;
+          let rvy = ball.vy - 2 * dot * ny;
+          // Slight organic deflection so it disrupts ball trajectory
+          rvy += (Math.random() - 0.5) * 90;
+          const mag = Math.hypot(rvx, rvy) || 1;
+          ball.vx = (rvx / mag) * ball.speed;
+          ball.vy = (rvy / mag) * ball.speed;
+
+          pad.hitFlash = 1;
+          spawnParticles(world, ball.x, ball.y, '#4ADE80', 10, 0.9);
+          spawnParticles(world, ball.x, ball.y, '#38BDF8', 6, 0.8);
+          if (!attractMode) soundFX.playLilyPadBounce();
+        }
+      }
+
       // Check Power-up Orbs
       if (!attractMode && config.powerUpsEnabled) {
         for (let i = world.orbs.length - 1; i >= 0; i--) {
@@ -1021,6 +1246,32 @@ export function stepWorld(
         } else {
           spawnParticles(world, ball.x, ball.y, '#3B82F6', 10, 0.9);
           if (!attractMode) soundFX.playPaddleHit(world.stats.currentRally);
+        }
+      }
+
+      // Angry Concrete Wall Barrier Check (protects 1/3 of ally's wall for 7s)
+      for (const wall of world.wallBarriers) {
+        if (
+          ball.x + ball.radius >= wall.x &&
+          ball.x - ball.radius <= wall.x + wall.width &&
+          ball.y + ball.radius >= wall.y &&
+          ball.y - ball.radius <= wall.y + wall.height
+        ) {
+          if (wall.side === 1 && ball.vx < 0) {
+            ball.x = wall.x + wall.width + ball.radius;
+            ball.vx = Math.abs(ball.vx);
+            wall.hitFlash = 1;
+            spawnParticles(world, ball.x, ball.y, '#94A3B8', 16, 1.1);
+            addCallout(world, ball.x + 34, ball.y, 'MURO!', '#CBD5E1');
+            if (!attractMode) soundFX.playConcreteWallHit();
+          } else if (wall.side === 2 && ball.vx > 0) {
+            ball.x = wall.x - ball.radius;
+            ball.vx = -Math.abs(ball.vx);
+            wall.hitFlash = 1;
+            spawnParticles(world, ball.x, ball.y, '#94A3B8', 16, 1.1);
+            addCallout(world, ball.x - 34, ball.y, 'MURO!', '#CBD5E1');
+            if (!attractMode) soundFX.playConcreteWallHit();
+          }
         }
       }
 
@@ -1177,6 +1428,10 @@ export function extractWorldSnapshot(world: WorldState): WorldSnapshot {
     shakeTimer: world.shakeTimer,
     shakeIntensity: world.shakeIntensity,
     winner: world.winner,
+    lilyPads: world.lilyPads.map((p) => ({ ...p })),
+    wallBarriers: world.wallBarriers.map((w) => ({ ...w })),
+    perimeterFires: world.perimeterFires.map((f) => ({ ...f })),
+    shieldPopups: world.shieldPopups.map((s) => ({ ...s })),
     tetris: world.tetris ? extractTetrisSnapshot(world.tetris) : null,
     pinball: world.pinball ? extractPinballSnapshot(world.pinball) : null,
     pacman: world.pacman ? extractPacManSnapshot(world.pacman) : null,
@@ -1249,6 +1504,10 @@ export function applyWorldSnapshot(world: WorldState, snap: WorldSnapshot): void
   world.shakeTimer = snap.shakeTimer;
   world.shakeIntensity = snap.shakeIntensity;
   world.winner = snap.winner;
+  world.lilyPads = snap.lilyPads.map((p) => ({ ...p }));
+  world.wallBarriers = snap.wallBarriers.map((w) => ({ ...w }));
+  world.perimeterFires = snap.perimeterFires.map((f) => ({ ...f }));
+  world.shieldPopups = snap.shieldPopups.map((s) => ({ ...s }));
 
   const hadTetris = world.tetris !== null;
   world.tetris = snap.tetris ? applyTetrisSnapshot(snap.tetris) : null;

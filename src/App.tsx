@@ -16,6 +16,7 @@ import {
   OnlineRole,
   OnlineStatus,
   SavedMatchRecord,
+  SpecialTestMode,
   WorldSnapshot,
 } from './types/game';
 import { OnlinePeerSession } from './utils/onlinePeer';
@@ -63,6 +64,7 @@ export default function App() {
   const [config, setConfig] = useState<GameConfig>(loadSavedConfig);
   const [history, setHistory] = useState<SavedMatchRecord[]>(loadSavedHistory);
   const [matchKey, setMatchKey] = useState(1);
+  const [testMode, setTestMode] = useState<SpecialTestMode | null>(null);
 
   const [onlineStatus, setOnlineStatus] = useState<OnlineStatus>('IDLE');
   const [onlineMessage, setOnlineMessage] = useState('');
@@ -222,6 +224,7 @@ export default function App() {
 
   const handleStartGame = useCallback(
     (overrideMode?: GameMode) => {
+      setTestMode(null);
       if (overrideMode) {
         setConfig((prev) => ({ ...prev, mode: overrideMode }));
       }
@@ -238,7 +241,23 @@ export default function App() {
     [onlineStatus]
   );
 
+  const handleStartTestMode = useCallback(
+    (selectedTest: SpecialTestMode, opponentMode: 'CPU' | 'LOCAL_2P') => {
+      setTestMode(selectedTest);
+      setConfig((prev) => ({
+        ...prev,
+        mode: opponentMode,
+        powerUpsEnabled: true,
+      }));
+      setActiveTab('ARENA');
+      setMatchKey((k) => k + 1);
+      setGameState('PLAYING');
+    },
+    []
+  );
+
   const handleExitToMenu = useCallback(() => {
+    setTestMode(null);
     if (configRef.current.mode === 'ONLINE_P2P') {
       destroyOnlineSession();
     }
@@ -336,6 +355,7 @@ export default function App() {
   }, []);
 
   const handleSwitchToTui = useCallback(() => {
+    setTestMode(null);
     handleUpdateConfig({ theme: 'TUI_CLASSIC', mode: 'CPU' });
     setActiveTab('ARENA');
     setMatchKey((k) => k + 1);
@@ -354,6 +374,7 @@ export default function App() {
             onlineRole={onlineRole}
             onChangeConfig={handleUpdateConfig}
             onStartGame={handleStartGame}
+            onStartTestMode={handleStartTestMode}
             onCreateOnlineRoom={handleCreateOnlineRoom}
             onJoinOnlineRoom={handleJoinOnlineRoom}
             onCancelOnline={destroyOnlineSession}
@@ -366,6 +387,7 @@ export default function App() {
             config={config}
             gameState={gameState}
             matchKey={matchKey}
+            testMode={testMode}
             onlineRole={onlineRole}
             onlineStatus={onlineStatus}
             onlineRoomCode={onlineRoomCode}
@@ -374,7 +396,10 @@ export default function App() {
             pendingSnapshotRef={pendingSnapshotRef}
             onChangeConfig={handleUpdateConfig}
             onSetGameState={setGameState}
-            onRestartMatch={() => handleStartGame()}
+            onRestartMatch={() => {
+              setMatchKey((k) => k + 1);
+              setGameState('PLAYING');
+            }}
             onExitToMenu={handleExitToMenu}
             onMatchComplete={handleMatchComplete}
             onSendSnapshot={handleSendSnapshot}

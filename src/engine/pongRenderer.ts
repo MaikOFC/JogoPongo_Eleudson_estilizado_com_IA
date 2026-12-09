@@ -15,6 +15,8 @@ const ORB_META: Record<PowerUpType, { color: string; symbol: string; tuiChar: st
   SHIELD: { color: '#06B6D4', symbol: '◈', tuiChar: 'S' },
   TURBO_BALL: { color: '#F97316', symbol: '⚡', tuiChar: '!' },
   GUARDIAN_PET: { color: '#F472B6', symbol: 'P', tuiChar: 'P' },
+  FROG_PET: { color: '#4ADE80', symbol: 'S', tuiChar: 'F' },
+  WALL_PET: { color: '#94A3B8', symbol: 'M', tuiChar: 'M' },
   TETRIS_DUEL: { color: '#C084FC', symbol: '▦', tuiChar: 'T' },
   PINBALL_MODE: { color: '#FFFFFF', symbol: '●', tuiChar: 'B' },
   PACMAN_DUEL: { color: '#FACC15', symbol: 'C', tuiChar: 'C' },
@@ -28,8 +30,10 @@ function drawGuardianPetArcade(
   if (!pet.active) return;
 
   const isHolding = pet.holdingBallId !== null;
+  const isFrog = pet.kind === 'FROG';
   const dir = side === 1 ? 1 : -1;
   const accentColor = side === 1 ? '#FB7185' : '#60A5FA';
+  const primaryColor = isFrog ? '#4ADE80' : '#F472B6';
 
   ctx.save();
 
@@ -37,7 +41,7 @@ function drawGuardianPetArcade(
   if (isHolding) {
     const aimAngle = Math.max(-0.62, Math.min(0.62, pet.aimOffsetY / 320));
     const lineLen = 135;
-    ctx.strokeStyle = 'rgba(244, 114, 182, 0.55)';
+    ctx.strokeStyle = isFrog ? 'rgba(74, 222, 128, 0.55)' : 'rgba(244, 114, 182, 0.55)';
     ctx.lineWidth = 2;
     ctx.setLineDash([6, 6]);
     ctx.beginPath();
@@ -49,7 +53,7 @@ function drawGuardianPetArcade(
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // 1.5s countdown ring
+    // Countdown ring
     const progress = Math.max(0, Math.min(1, pet.holdTimer / PET_HOLD_DURATION));
     ctx.strokeStyle = '#FACC15';
     ctx.lineWidth = 3;
@@ -64,11 +68,67 @@ function drawGuardianPetArcade(
     ctx.stroke();
   }
 
-  // Pet body
-  ctx.shadowColor = '#F472B6';
+  if (isFrog) {
+    // Cute Green Frog Pet ("Sapinho")
+    ctx.shadowColor = '#4ADE80';
+    ctx.shadowBlur = isHolding ? 16 : 9;
+    ctx.fillStyle = isHolding ? '#22C55E' : '#166534';
+    ctx.strokeStyle = '#4ADE80';
+    ctx.lineWidth = 2.5;
+
+    ctx.beginPath();
+    ctx.ellipse(pet.x, pet.y + 1, isHolding ? 16 : 14, isHolding ? 14 : 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Big frog eye bumps on top
+    ctx.shadowBlur = 0;
+    for (const ex of [pet.x - 7, pet.x + 7]) {
+      ctx.fillStyle = '#4ADE80';
+      ctx.beginPath();
+      ctx.arc(ex, pet.y - 11, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(ex, pet.y - 11, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#0F172A';
+      ctx.beginPath();
+      ctx.arc(ex + dir * 1.1, pet.y - 11, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Rosy frog cheeks
+    ctx.fillStyle = 'rgba(251, 113, 133, 0.65)';
+    ctx.beginPath();
+    ctx.arc(pet.x - 9, pet.y + 2, 2.6, 0, Math.PI * 2);
+    ctx.arc(pet.x + 9, pet.y + 2, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (isHolding) {
+      ctx.fillStyle = '#FACC15';
+      ctx.beginPath();
+      ctx.arc(pet.x + dir * 3, pet.y + 3, 5, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.strokeStyle = '#ECFDF5';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(pet.x, pet.y + 2, 6, 0.12 * Math.PI, 0.88 * Math.PI);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+    return;
+  }
+
+  // Classic Pink Pet body
+  ctx.shadowColor = primaryColor;
   ctx.shadowBlur = isHolding ? 16 : 8;
-  ctx.fillStyle = isHolding ? '#F472B6' : '#1E293B';
-  ctx.strokeStyle = '#F472B6';
+  ctx.fillStyle = isHolding ? primaryColor : '#1E293B';
+  ctx.strokeStyle = primaryColor;
   ctx.lineWidth = 2.5;
 
   ctx.beginPath();
@@ -77,7 +137,7 @@ function drawGuardianPetArcade(
   ctx.stroke();
 
   // Little ears
-  ctx.fillStyle = '#F472B6';
+  ctx.fillStyle = primaryColor;
   ctx.beginPath();
   ctx.moveTo(pet.x - 9, pet.y - 9);
   ctx.lineTo(pet.x - 13, pet.y - 19);
@@ -114,6 +174,255 @@ function drawGuardianPetArcade(
   }
 
   ctx.restore();
+}
+
+function getPerimeterPoint(
+  t: number,
+  startSide: 1 | 2,
+  branch: -1 | 1
+): { x: number; y: number } {
+  const x0 = COURT_PADDING;
+  const x1 = COURT_WIDTH - COURT_PADDING;
+  const y0 = COURT_PADDING;
+  const y1 = COURT_HEIGHT - COURT_PADDING;
+  const midY = COURT_HEIGHT / 2;
+  const halfH = midY - y0;
+  const w = x1 - x0;
+  const total = halfH + w + halfH;
+  const d = Math.max(0, Math.min(1, t)) * total;
+
+  const sx = startSide === 1 ? x0 : x1;
+  const ex = startSide === 1 ? x1 : x0;
+
+  if (d <= halfH) {
+    return { x: sx, y: midY + branch * d };
+  }
+  if (d <= halfH + w) {
+    const u = (d - halfH) / w;
+    return {
+      x: sx + (ex - sx) * u,
+      y: branch === -1 ? y0 : y1,
+    };
+  }
+  const rem = d - halfH - w;
+  return {
+    x: ex,
+    y: (branch === -1 ? y0 : y1) - branch * rem,
+  };
+}
+
+function drawPerimeterFires(
+  ctx: CanvasRenderingContext2D,
+  world: WorldState
+): void {
+  if (world.perimeterFires.length === 0) return;
+
+  for (const fx of world.perimeterFires) {
+    const travelT = Math.min(1, fx.progress / 0.74);
+    const fadeAlpha = fx.progress > 0.74 ? Math.max(0, 1 - (fx.progress - 0.74) / 0.26) : 1;
+
+    ctx.save();
+    for (const branch of [-1, 1] as const) {
+      // Draw trailing flame embers along the border
+      const segments = 14;
+      for (let i = segments; i >= 0; i--) {
+        const sampleT = travelT - i * 0.016;
+        if (sampleT < 0) continue;
+        const pt = getPerimeterPoint(sampleT, fx.startSide, branch);
+        const ratio = 1 - i / (segments + 1);
+        const r = (3.5 + ratio * 7.5) * (0.7 + 0.3 * fadeAlpha);
+        ctx.globalAlpha = fadeAlpha * (0.22 + ratio * 0.72);
+        ctx.fillStyle =
+          i === 0 ? '#FEF08A' : i < 4 ? '#FB923C' : i < 9 ? '#F97316' : '#DC2626';
+        ctx.shadowColor = '#F97316';
+        ctx.shadowBlur = i < 3 ? 14 : 6;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Meeting impact burst on opposite border
+    if (fx.progress >= 0.72) {
+      const burstT = (fx.progress - 0.72) / 0.28;
+      const meetX = fx.startSide === 1 ? COURT_WIDTH - COURT_PADDING : COURT_PADDING;
+      const meetY = COURT_HEIGHT / 2;
+      ctx.globalAlpha = Math.max(0, 1 - burstT);
+      ctx.strokeStyle = '#FACC15';
+      ctx.shadowColor = '#F97316';
+      ctx.shadowBlur = 18;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(meetX, meetY, 10 + burstT * 38, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+function drawShieldPopups(
+  ctx: CanvasRenderingContext2D,
+  world: WorldState
+): void {
+  if (world.shieldPopups.length === 0) return;
+
+  for (const sp of world.shieldPopups) {
+    // Discreet, low-opacity shield rising gently so it never pollutes vision
+    const alpha = Math.sin(sp.progress * Math.PI) * 0.34;
+    if (alpha <= 0.01) continue;
+    const cy = sp.y - sp.progress * 54;
+    const scale = 0.85 + sp.progress * 0.25;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(sp.x, cy);
+    ctx.scale(scale, scale);
+
+    ctx.strokeStyle = '#22D3EE';
+    ctx.fillStyle = 'rgba(6, 182, 212, 0.22)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(0, -18);
+    ctx.lineTo(15, -12);
+    ctx.lineTo(14, 3);
+    ctx.quadraticCurveTo(10, 16, 0, 21);
+    ctx.quadraticCurveTo(-10, 16, -14, 3);
+    ctx.lineTo(-15, -12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawLilyPads(
+  ctx: CanvasRenderingContext2D,
+  world: WorldState
+): void {
+  for (const pad of world.lilyPads) {
+    const fade = pad.ttl < 1.5 ? Math.max(0.25, pad.ttl / 1.5) : 1;
+    const r = pad.radius * (1 + pad.hitFlash * 0.14);
+
+    ctx.save();
+    ctx.globalAlpha = fade;
+    ctx.translate(pad.x, pad.y);
+
+    // Subtle water ripple
+    ctx.strokeStyle = pad.hitFlash > 0.2 ? 'rgba(56, 189, 248, 0.7)' : 'rgba(56, 189, 248, 0.25)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 5 + pad.hitFlash * 4, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Lily pad leaf with classic V-notch
+    ctx.rotate(pad.angle);
+    ctx.fillStyle = pad.hitFlash > 0.3 ? '#86EFAC' : '#16A34A';
+    ctx.strokeStyle = '#4ADE80';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, r, 0.24, Math.PI * 2 - 0.24);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Leaf veins
+    ctx.strokeStyle = 'rgba(187, 247, 208, 0.35)';
+    ctx.lineWidth = 1.2;
+    for (let i = 1; i <= 5; i++) {
+      const a = (i * Math.PI * 2) / 6;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a) * (r * 0.78), Math.sin(a) * (r * 0.78));
+      ctx.stroke();
+    }
+
+    // Tiny pink lotus flower dot on top
+    ctx.fillStyle = '#F472B6';
+    ctx.beginPath();
+    ctx.arc(-3, -3, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#FEF08A';
+    ctx.beginPath();
+    ctx.arc(-3, -3, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+}
+
+function drawConcreteWallBarriers(
+  ctx: CanvasRenderingContext2D,
+  world: WorldState
+): void {
+  for (const wall of world.wallBarriers) {
+    const blinkFade = wall.timer < 1.2 ? 0.55 + Math.abs(Math.sin(wall.timer * 14)) * 0.45 : 1;
+    const faceDir = wall.side === 1 ? 1 : -1;
+
+    ctx.save();
+    ctx.globalAlpha = blinkFade;
+
+    // Concrete slab body
+    ctx.shadowColor = wall.hitFlash > 0 ? '#F8FAFC' : '#64748B';
+    ctx.shadowBlur = wall.hitFlash > 0 ? 18 : 8;
+    ctx.fillStyle = wall.hitFlash > 0.35 ? '#CBD5E1' : '#64748B';
+    ctx.strokeStyle = '#94A3B8';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(wall.x, wall.y, wall.width, wall.height, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    // Concrete block mortar lines & cracks
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
+    ctx.lineWidth = 1.5;
+    for (let y = wall.y + 28; y < wall.y + wall.height - 16; y += 34) {
+      ctx.beginPath();
+      ctx.moveTo(wall.x + 2, y);
+      ctx.lineTo(wall.x + wall.width - 2, y);
+      ctx.stroke();
+    }
+
+    // Angry Face ("cara raivosa") in the center of the concrete wall
+    const cx = wall.x + wall.width / 2 + faceDir * 1.5;
+    const cy = wall.y + wall.height / 2;
+
+    // Angry furrowed eyebrows
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(cx - 6, cy - 16);
+    ctx.lineTo(cx, cy - 11);
+    ctx.lineTo(cx + 6, cy - 16);
+    ctx.stroke();
+
+    // Glowing intense angry eyes
+    ctx.fillStyle = '#EF4444';
+    ctx.beginPath();
+    ctx.arc(cx - 4, cy - 8, 2.5, 0, Math.PI * 2);
+    ctx.arc(cx + 4, cy - 8, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Gritted angry teeth mouth
+    ctx.fillStyle = '#0F172A';
+    ctx.fillRect(cx - 6, cy + 4, 12, 7);
+    ctx.fillStyle = '#F8FAFC';
+    ctx.fillRect(cx - 4.5, cy + 5.5, 3, 4);
+    ctx.fillRect(cx - 0.5, cy + 5.5, 3, 4);
+    ctx.fillRect(cx + 3.5, cy + 5.5, 2, 4);
+
+    // 7s remaining bar along outer edge
+    const ratio = Math.max(0, Math.min(1, wall.timer / wall.duration));
+    const barX = wall.side === 1 ? wall.x - 5 : wall.x + wall.width + 2;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+    ctx.fillRect(barX, wall.y + 4, 3, wall.height - 8);
+    ctx.fillStyle = '#E2E8F0';
+    const fillH = (wall.height - 8) * ratio;
+    ctx.fillRect(barX, wall.y + 4 + ((wall.height - 8) - fillH), 3, fillH);
+
+    ctx.restore();
+  }
 }
 
 function drawArcadeCourt(
@@ -256,6 +565,35 @@ function drawArcadeCourt(
       ctx.beginPath();
       ctx.arc(orb.x + r * 0.48, orb.y, 2.2, 0, Math.PI * 2);
       ctx.fill();
+    } else if (orb.type === 'FROG_PET') {
+      // Cute frog face inside orb
+      ctx.fillStyle = '#4ADE80';
+      ctx.beginPath();
+      ctx.arc(orb.x, orb.y + 1, r * 0.48, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(orb.x - 5, orb.y - 6, 3.3, 0, Math.PI * 2);
+      ctx.arc(orb.x + 5, orb.y - 6, 3.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#0F172A';
+      ctx.beginPath();
+      ctx.arc(orb.x - 5, orb.y - 6, 1.4, 0, Math.PI * 2);
+      ctx.arc(orb.x + 5, orb.y - 6, 1.4, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (orb.type === 'WALL_PET') {
+      // Concrete block with angry brows inside orb
+      ctx.fillStyle = '#94A3B8';
+      ctx.fillRect(orb.x - 7, orb.y - 7, 14, 14);
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(orb.x - 4, orb.y - 3);
+      ctx.lineTo(orb.x, orb.y - 1);
+      ctx.lineTo(orb.x + 4, orb.y - 3);
+      ctx.stroke();
+      ctx.fillStyle = '#EF4444';
+      ctx.fillRect(orb.x - 4, orb.y + 1, 2.5, 2.5);
+      ctx.fillRect(orb.x + 1.5, orb.y + 1, 2.5, 2.5);
     } else if (orb.type === 'TETRIS_DUEL') {
       // Draw miniature T-tetromino icon inside orb
       const b = 5;
@@ -316,12 +654,19 @@ function drawArcadeCourt(
     ctx.restore();
   };
 
+  drawLilyPads(ctx, world);
+  drawConcreteWallBarriers(ctx, world);
+
   drawPaddle(world.p1, '#EF4444', '#FCA5A5', 'left');
   drawPaddle(world.p2, '#3B82F6', '#93C5FD', 'right');
 
   // Guardian Pets
   drawGuardianPetArcade(ctx, world.p1.pet, 1);
   drawGuardianPetArcade(ctx, world.p2.pet, 2);
+
+  // Subtle transparent rising Shield animation & Perimeter Fire effect
+  drawShieldPopups(ctx, world);
+  drawPerimeterFires(ctx, world);
 
   // Balls & Trails
   for (const ball of world.balls) {
@@ -480,20 +825,41 @@ function drawTuiClassicCourt(
     );
   }
 
+  // Concrete Wall Barriers in TUI
+  for (const wall of world.wallBarriers) {
+    const topR = toRow(wall.y);
+    const botR = toRow(wall.y + wall.height);
+    const col = wall.side === 1 ? 2 : 77;
+    for (let r = topR; r <= botR; r++) {
+      putChar(r, col, '█', '#94A3B8');
+    }
+  }
+
+  // Lily Pads in TUI
+  for (const pad of world.lilyPads) {
+    const r = toRow(pad.y);
+    const c = toCol(pad.x);
+    putChar(r, c - 1, '(', '#4ADE80');
+    putChar(r, c, 'v', '#4ADE80');
+    putChar(r, c + 1, ')', '#4ADE80');
+  }
+
   // Guardian Pets in TUI
   if (world.p1.pet.active) {
     const r = toRow(world.p1.pet.y);
     const holding = world.p1.pet.holdingBallId !== null;
-    putChar(r, 5, '(', '#F472B6');
-    putChar(r, 6, holding ? 'O' : 'o', holding ? '#FACC15' : '#F472B6');
-    putChar(r, 7, ')', '#F472B6');
+    const c = world.p1.pet.kind === 'FROG' ? '#4ADE80' : '#F472B6';
+    putChar(r, 5, '(', c);
+    putChar(r, 6, holding ? 'O' : world.p1.pet.kind === 'FROG' ? 'F' : 'o', holding ? '#FACC15' : c);
+    putChar(r, 7, ')', c);
   }
   if (world.p2.pet.active) {
     const r = toRow(world.p2.pet.y);
     const holding = world.p2.pet.holdingBallId !== null;
-    putChar(r, 72, '(', '#F472B6');
-    putChar(r, 73, holding ? 'O' : 'o', holding ? '#FACC15' : '#F472B6');
-    putChar(r, 74, ')', '#F472B6');
+    const c = world.p2.pet.kind === 'FROG' ? '#4ADE80' : '#F472B6';
+    putChar(r, 72, '(', c);
+    putChar(r, 73, holding ? 'O' : world.p2.pet.kind === 'FROG' ? 'F' : 'o', holding ? '#FACC15' : c);
+    putChar(r, 74, ')', c);
   }
 
   for (const orb of world.orbs) {

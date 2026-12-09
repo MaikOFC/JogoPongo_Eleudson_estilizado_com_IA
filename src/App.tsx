@@ -20,6 +20,7 @@ import {
   WorldSnapshot,
 } from './types/game';
 import { OnlinePeerSession } from './utils/onlinePeer';
+import { useMobileViewport } from './utils/useMobileViewport';
 
 const STORAGE_KEY_HISTORY = 'pongo_arena_history_v1';
 const STORAGE_KEY_CONFIG = 'pongo_arena_config_v1';
@@ -59,6 +60,7 @@ function loadSavedHistory(): SavedMatchRecord[] {
 }
 
 export default function App() {
+  const { isMobileLayout } = useMobileViewport();
   const [activeTab, setActiveTab] = useState<ActiveTab>('ARENA');
   const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
   const [config, setConfig] = useState<GameConfig>(loadSavedConfig);
@@ -428,15 +430,13 @@ export default function App() {
         )}
       </main>
 
-      <footer
-        className={`border-t border-slate-800/60 py-3.5 text-center text-xs text-slate-500 ${
-          activeTab === 'ARENA' && gameState !== 'TITLE_MENU' ? 'hidden md:block' : ''
-        }`}
-      >
-        <span>Pongo Arena</span>
-        <span aria-hidden="true" className="mx-2">·</span>
-        <span>Reconstrução de MaikOFC/Jogo-Pongo_ELEUDSON</span>
-      </footer>
+      {!(isMobileLayout && activeTab === 'ARENA' && gameState !== 'TITLE_MENU') && (
+        <footer className="border-t border-slate-800/60 py-3.5 text-center text-xs text-slate-500">
+          <span>Pongo Arena</span>
+          <span aria-hidden="true" className="mx-2">·</span>
+          <span>Reconstrução de MaikOFC/Jogo-Pongo_ELEUDSON</span>
+        </footer>
+      )}
     </div>
   );
 }

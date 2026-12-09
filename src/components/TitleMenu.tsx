@@ -37,6 +37,7 @@ import {
 } from '../types/game';
 import { getConnectedGamepads } from '../utils/gamepad';
 import { soundFX } from '../utils/sound';
+import { useMobileViewport } from '../utils/useMobileViewport';
 
 type MenuStep =
   | 'ROOT'
@@ -88,6 +89,8 @@ export function TitleMenu({
   onCancelOnline,
   onOpenView,
 }: TitleMenuProps) {
+  const { isMobileLayout, isPortrait } = useMobileViewport();
+  const isCompactLandscape = isMobileLayout && !isPortrait;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const configRef = useRef(config);
   configRef.current = config;
@@ -180,7 +183,13 @@ export function TitleMenu({
   const volumePercent = Math.round(config.soundVolume * 100);
 
   return (
-    <section className="relative flex min-h-[calc(100vh-53px)] items-center justify-center overflow-hidden px-4 py-10">
+    <section
+      className={`relative flex items-center justify-center overflow-hidden ${
+        isMobileLayout
+          ? 'min-h-[100dvh] px-3 py-3'
+          : 'min-h-[calc(100vh-53px)] px-4 py-10'
+      }`}
+    >
       {/* Subtle Live Court Background */}
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-25">
         <canvas
@@ -193,67 +202,95 @@ export function TitleMenu({
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#0B1120]/70 via-[#0B1120]/60 to-[#0B1120]/90" />
 
       {/* Centered Clean Menu Card */}
-      <div className="relative z-10 w-full max-w-md rounded-2xl border border-slate-800 bg-[#111A2E]/95 p-7 shadow-2xl backdrop-blur-md sm:p-8">
-        {/* STEP 0: ROOT MENU (4 Main Buttons) */}
+      <div
+        className={`relative z-10 w-full overflow-y-auto rounded-2xl border border-slate-800 bg-[#111A2E]/95 shadow-2xl backdrop-blur-md ${
+          isCompactLandscape
+            ? 'max-h-[calc(100dvh-20px)] max-w-xl p-4'
+            : isMobileLayout
+              ? 'max-h-[calc(100dvh-24px)] max-w-md p-5'
+              : 'max-w-md p-7 sm:p-8'
+        }`}
+      >
+        {/* STEP 0: ROOT MENU */}
         {step === 'ROOT' && (
-          <div className="space-y-6">
+          <div className={isCompactLandscape ? 'space-y-3.5' : 'space-y-6'}>
             <div className="text-center">
               <p className="text-xs font-medium text-slate-400">
                 MaikOFC · Jogo-Pongo_ELEUDSON
               </p>
-              <h1 className="font-display mt-1.5 text-5xl font-bold tracking-tight text-slate-100">
+              <h1
+                className={`font-display mt-1 font-bold tracking-tight text-slate-100 ${
+                  isCompactLandscape ? 'text-3xl' : 'text-5xl'
+                }`}
+              >
                 Pongo Arena
               </h1>
             </div>
 
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               <button
                 type="button"
                 onClick={() => setStep('START_TYPE')}
-                className="flex w-full items-center justify-center gap-2.5 rounded-xl bg-cyan-500 px-5 py-3.5 text-base font-bold text-slate-950 transition-colors duration-150 hover:bg-cyan-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300"
+                className={`flex w-full items-center justify-center gap-2.5 rounded-xl bg-cyan-500 px-5 text-base font-bold text-slate-950 transition-colors duration-150 hover:bg-cyan-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-300 ${
+                  isCompactLandscape ? 'py-2.5' : 'py-3.5'
+                }`}
               >
                 <Play className="h-5 w-5 fill-current" />
                 <span>Iniciar</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => setStep('SETTINGS')}
-                className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-slate-700/80 bg-slate-900/70 px-5 py-3 text-sm font-semibold text-slate-200 transition-colors duration-150 hover:border-slate-500 hover:bg-slate-800/80"
+              <div
+                className={
+                  isCompactLandscape ? 'grid grid-cols-2 gap-2' : 'space-y-3'
+                }
               >
-                <Settings className="h-4 w-4 text-slate-400" />
-                <span>Configurações</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setStep('SETTINGS')}
+                  className={`flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700/80 bg-slate-900/70 px-4 text-sm font-semibold text-slate-200 transition-colors duration-150 hover:border-slate-500 hover:bg-slate-800/80 ${
+                    isCompactLandscape ? 'py-2.5' : 'py-3'
+                  }`}
+                >
+                  <Settings className="h-4 w-4 text-slate-400" />
+                  <span>Configurações</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => onOpenView('CODIGO')}
-                className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-slate-700/80 bg-slate-900/70 px-5 py-3 text-sm font-semibold text-slate-200 transition-colors duration-150 hover:border-slate-500 hover:bg-slate-800/80"
-              >
-                <Code2 className="h-4 w-4 text-slate-400" />
-                <span>Código C</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenView('CODIGO')}
+                  className={`flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700/80 bg-slate-900/70 px-4 text-sm font-semibold text-slate-200 transition-colors duration-150 hover:border-slate-500 hover:bg-slate-800/80 ${
+                    isCompactLandscape ? 'py-2.5' : 'py-3'
+                  }`}
+                >
+                  <Code2 className="h-4 w-4 text-slate-400" />
+                  <span>Código C</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => onOpenView('REGRAS')}
-                className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-slate-700/80 bg-slate-900/70 px-5 py-3 text-sm font-semibold text-slate-200 transition-colors duration-150 hover:border-slate-500 hover:bg-slate-800/80"
-              >
-                <BookOpen className="h-4 w-4 text-slate-400" />
-                <span>Regras</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenView('REGRAS')}
+                  className={`flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700/80 bg-slate-900/70 px-4 text-sm font-semibold text-slate-200 transition-colors duration-150 hover:border-slate-500 hover:bg-slate-800/80 ${
+                    isCompactLandscape ? 'py-2.5' : 'py-3'
+                  }`}
+                >
+                  <BookOpen className="h-4 w-4 text-slate-400" />
+                  <span>Regras</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => setStep('TEST_MODES')}
-                className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-slate-700/80 bg-slate-900/70 px-5 py-3 text-sm font-semibold text-slate-200 transition-colors duration-150 hover:border-slate-500 hover:bg-slate-800/80"
-              >
-                <FlaskConical className="h-4 w-4 text-slate-400" />
-                <span>Modo de Teste (Modos Especiais)</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setStep('TEST_MODES')}
+                  className={`flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700/80 bg-slate-900/70 px-4 text-sm font-semibold text-slate-200 transition-colors duration-150 hover:border-slate-500 hover:bg-slate-800/80 ${
+                    isCompactLandscape ? 'py-2.5' : 'py-3'
+                  }`}
+                >
+                  <FlaskConical className="h-4 w-4 text-slate-400" />
+                  <span>{isCompactLandscape ? 'Modos Especiais' : 'Modo de Teste (Modos Especiais)'}</span>
+                </button>
+              </div>
             </div>
 
-            <div className="border-t border-slate-800/80 pt-4 text-center">
+            <div className="border-t border-slate-800/80 pt-3 text-center">
               <button
                 type="button"
                 onClick={() => onOpenView('HISTORICO')}
@@ -901,7 +938,7 @@ export function TitleMenu({
                     ⚪ Testar Modo Pinball
                   </div>
                   <div className="text-xs text-slate-400">
-                    Meteoros em gravidade zero + pás defendendo os buracos
+                    Gravidade dupla + obstáculos geométricos + pás laterais
                   </div>
                 </div>
                 <Play className="h-4 w-4 shrink-0 text-slate-300" />

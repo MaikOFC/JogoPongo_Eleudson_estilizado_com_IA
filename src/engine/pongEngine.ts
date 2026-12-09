@@ -1161,16 +1161,26 @@ export function stepWorld(
 
       // Check Power-up Orbs
       if (!attractMode && config.powerUpsEnabled) {
+        let modeShifted = false;
         for (let i = world.orbs.length - 1; i >= 0; i--) {
           const orb = world.orbs[i];
+          if (!orb) continue;
           const dx = ball.x - orb.x;
           const dy = ball.y - orb.y;
           const hitDist = ball.radius + orb.radius;
           if (dx * dx + dy * dy <= hitDist * hitDist) {
             const receiver: 1 | 2 = ball.lastHitBy ?? (ball.vx > 0 ? 1 : 2);
-            applyPowerUp(world, orb, receiver, ball, attractMode);
+            const isModeShift = MODE_SHIFT_TYPES.includes(orb.type);
             world.orbs.splice(i, 1);
+            applyPowerUp(world, orb, receiver, ball, attractMode);
+            if (isModeShift) {
+              modeShifted = true;
+              break;
+            }
           }
+        }
+        if (modeShifted) {
+          return { matchEnded: false };
         }
       }
 

@@ -533,28 +533,29 @@ function drawArcadeCourt(
     ctx.stroke();
 
     if (orb.type === 'PINBALL_MODE') {
-      // Unmistakable shiny white pinball sphere ("bolinha branca")
+      // Unmistakable shiny white pinball sphere ("bolinha branca") centered cleanly inside orb
+      const ballR = r * 0.52;
       const grad = ctx.createRadialGradient(
-        orb.x - r * 0.28,
-        orb.y - r * 0.28,
-        r * 0.12,
+        orb.x - ballR * 0.3,
+        orb.y - ballR * 0.3,
+        ballR * 0.14,
         orb.x,
         orb.y,
-        r
+        ballR
       );
       grad.addColorStop(0, '#FFFFFF');
       grad.addColorStop(0.65, '#E2E8F0');
       grad.addColorStop(1, '#94A3B8');
       ctx.shadowColor = '#FFFFFF';
-      ctx.shadowBlur = 14;
+      ctx.shadowBlur = 8;
       ctx.beginPath();
-      ctx.arc(orb.x, orb.y, r * 0.88, 0, Math.PI * 2);
+      ctx.arc(orb.x, orb.y, ballR, 0, Math.PI * 2);
       ctx.fillStyle = grad;
       ctx.fill();
       ctx.shadowBlur = 0;
 
       ctx.beginPath();
-      ctx.arc(orb.x - r * 0.26, orb.y - r * 0.26, r * 0.22, 0, Math.PI * 2);
+      ctx.arc(orb.x - ballR * 0.3, orb.y - ballR * 0.3, ballR * 0.25, 0, Math.PI * 2);
       ctx.fillStyle = '#FFFFFF';
       ctx.fill();
     } else if (orb.type === 'PACMAN_DUEL') {

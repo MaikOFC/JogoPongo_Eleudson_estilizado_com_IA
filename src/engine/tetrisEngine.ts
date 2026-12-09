@@ -533,12 +533,14 @@ function computeCpuPlan(
   candidates.sort((a, b) => b.score - a.score);
 
   let chosen = candidates[0];
-  if (difficulty === 'CASUAL' && candidates.length > 2 && Math.random() < 0.32) {
+  if (difficulty === 'CASUAL' && candidates.length > 2 && Math.random() < 0.45) {
+    chosen = candidates[Math.floor(Math.random() * Math.min(4, candidates.length))];
+  } else if (difficulty === 'TACTICAL' && candidates.length > 2 && Math.random() < 0.22) {
     chosen = candidates[Math.floor(Math.random() * Math.min(3, candidates.length))];
   }
 
   const initialDelay =
-    difficulty === 'CASUAL' ? 0.2 : difficulty === 'TACTICAL' ? 0.085 : 0.042;
+    difficulty === 'CASUAL' ? 0.24 : difficulty === 'TACTICAL' ? 0.16 : 0.045;
 
   return {
     targetX: chosen.x,
@@ -565,32 +567,39 @@ function stepCpuPlayer(
   if (!plan) return;
 
   plan.stepTimer -= dt;
-  const stepInterval =
-    difficulty === 'CASUAL' ? 0.21 : difficulty === 'TACTICAL' ? 0.088 : 0.044;
+  const moveInterval =
+    difficulty === 'CASUAL' ? 0.23 : difficulty === 'TACTICAL' ? 0.145 : 0.048;
+  const dropStepInterval =
+    difficulty === 'CASUAL' ? 0.16 : 0.05;
 
   if (plan.stepTimer <= 0) {
-    plan.stepTimer = stepInterval;
     if (player.active.rotation !== plan.targetRot) {
+      plan.stepTimer = moveInterval;
       if (!tryRotate(player, 1)) {
         plan.targetRot = player.active.rotation;
       }
     } else if (player.active.x < plan.targetX) {
+      plan.stepTimer = moveInterval;
       if (!tryMove(player, 1, 0)) {
         plan.targetX = player.active.x;
       }
     } else if (player.active.x > plan.targetX) {
+      plan.stepTimer = moveInterval;
       if (!tryMove(player, -1, 0)) {
         plan.targetX = player.active.x;
       }
     } else {
-      // Aligned! Hard drop (or fast soft drop in CASUAL)
-      if (difficulty === 'CASUAL') {
+      // Aligned! Only UNBEATABLE teleports with instant hard-drop;
+      // CASUAL and TACTICAL descend visibly step-by-step.
+      if (difficulty === 'UNBEATABLE') {
+        plan.stepTimer = moveInterval;
+        player.active.y = getGhostY(player.board, player.active);
+        lockPieceAndResolve(player, opponent, bag, silent);
+      } else {
+        plan.stepTimer = dropStepInterval;
         if (!tryMove(player, 0, 1)) {
           lockPieceAndResolve(player, opponent, bag, silent);
         }
-      } else {
-        player.active.y = getGhostY(player.board, player.active);
-        lockPieceAndResolve(player, opponent, bag, silent);
       }
     }
   }
@@ -658,7 +667,7 @@ function stepHumanPlayer(
     player.arrTimer = 0;
   } else if (dir !== player.dasDir) {
     player.dasDir = dir;
-    player.dasTimer = 0.14; // DAS delay
+    player.dasTimer = 0.105; // Snappy DAS delay
     player.arrTimer = 0;
     if (tryMove(player, dir, 0) && !silent) {
       soundFX.playTetrisMove();
@@ -668,7 +677,7 @@ function stepHumanPlayer(
     if (player.dasTimer <= 0) {
       player.arrTimer -= dt;
       if (player.arrTimer <= 0) {
-        player.arrTimer = 0.045; // crisp ARR repeat
+        player.arrTimer = 0.028; // Fast ARR repeat
         if (tryMove(player, dir, 0) && !silent) {
           soundFX.playTetrisMove();
         }

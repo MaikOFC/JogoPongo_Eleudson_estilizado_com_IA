@@ -6,6 +6,8 @@ import {
   PET_HOLD_DURATION,
 } from './pongEngine';
 import { renderTetrisDuel } from './tetrisRenderer';
+import { renderPinballOverlay } from './pinballRenderer';
+import { renderPacManDuel } from './pacmanRenderer';
 
 const ORB_META: Record<PowerUpType, { color: string; symbol: string; tuiChar: string }> = {
   EXPAND_PADDLE: { color: '#10B981', symbol: '+', tuiChar: '+' },
@@ -14,6 +16,8 @@ const ORB_META: Record<PowerUpType, { color: string; symbol: string; tuiChar: st
   TURBO_BALL: { color: '#F97316', symbol: '⚡', tuiChar: '!' },
   GUARDIAN_PET: { color: '#F472B6', symbol: 'P', tuiChar: 'P' },
   TETRIS_DUEL: { color: '#C084FC', symbol: '▦', tuiChar: 'T' },
+  PINBALL_MODE: { color: '#FFFFFF', symbol: '●', tuiChar: 'B' },
+  PACMAN_DUEL: { color: '#FACC15', symbol: 'C', tuiChar: 'C' },
 };
 
 function drawGuardianPetArcade(
@@ -214,7 +218,45 @@ function drawArcadeCourt(
     ctx.strokeStyle = meta.color;
     ctx.stroke();
 
-    if (orb.type === 'TETRIS_DUEL') {
+    if (orb.type === 'PINBALL_MODE') {
+      // Unmistakable shiny white pinball sphere ("bolinha branca")
+      const grad = ctx.createRadialGradient(
+        orb.x - r * 0.28,
+        orb.y - r * 0.28,
+        r * 0.12,
+        orb.x,
+        orb.y,
+        r
+      );
+      grad.addColorStop(0, '#FFFFFF');
+      grad.addColorStop(0.65, '#E2E8F0');
+      grad.addColorStop(1, '#94A3B8');
+      ctx.shadowColor = '#FFFFFF';
+      ctx.shadowBlur = 14;
+      ctx.beginPath();
+      ctx.arc(orb.x, orb.y, r * 0.88, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      ctx.beginPath();
+      ctx.arc(orb.x - r * 0.26, orb.y - r * 0.26, r * 0.22, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fill();
+    } else if (orb.type === 'PACMAN_DUEL') {
+      // Classic yellow Pac-Man icon + pellet inside orb
+      ctx.fillStyle = '#FACC15';
+      ctx.beginPath();
+      ctx.moveTo(orb.x - 1, orb.y);
+      ctx.arc(orb.x - 1, orb.y, r * 0.56, 0.42, Math.PI * 2 - 0.42);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#FDE68A';
+      ctx.beginPath();
+      ctx.arc(orb.x + r * 0.48, orb.y, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (orb.type === 'TETRIS_DUEL') {
       // Draw miniature T-tetromino icon inside orb
       const b = 5;
       const ox = orb.x - b * 1.5;
@@ -492,8 +534,16 @@ export function renderWorld(
     drawArcadeCourt(ctx, world, config);
   }
 
+  if (world.pinball) {
+    renderPinballOverlay(ctx, world.pinball, config, reduceMotion);
+  }
+
   if (world.tetris) {
     renderTetrisDuel(ctx, world.tetris, config, reduceMotion);
+  }
+
+  if (world.pacman) {
+    renderPacManDuel(ctx, world.pacman, config, reduceMotion);
   }
 
   ctx.restore();

@@ -103,6 +103,8 @@ interface HudSnapshot {
   p1PetHold: number;
   p2PetHold: number;
   tetrisActive: boolean;
+  pinballActive: boolean;
+  pacmanActive: boolean;
 }
 
 function buildSnapshot(world: WorldState): HudSnapshot {
@@ -124,6 +126,8 @@ function buildSnapshot(world: WorldState): HudSnapshot {
     p1PetHold: world.p1.pet.holdingBallId !== null ? world.p1.pet.holdTimer : 0,
     p2PetHold: world.p2.pet.holdingBallId !== null ? world.p2.pet.holdTimer : 0,
     tetrisActive: world.tetris !== null,
+    pinballActive: world.pinball !== null,
+    pacmanActive: world.pacman !== null,
   };
 }
 
@@ -263,6 +267,10 @@ export function GameCanvasView({
           if (configRef.current.mode === 'ONLINE_P2P') onSendOnlineControl('RESUME');
         }
         return;
+      }
+
+      if (code === 'KeyW' || code === 'KeyS' || code === 'ArrowUp' || code === 'ArrowDown') {
+        pointerYRef.current = null;
       }
 
       if (!e.repeat) {
@@ -405,11 +413,11 @@ export function GameCanvasView({
         }
       } else if (gameStateRef.current === 'PLAYING') {
         const remoteP2 = remoteGuestInputRef.current;
-        const singlePlayer = cfg.mode === 'CPU' || cfg.mode === 'SURVIVAL';
+        const allowArrowsForP1 = cfg.mode !== 'LOCAL_2P';
 
         const p1Smash =
           keySmashRef.current.p1 ||
-          (singlePlayer && keySmashRef.current.p2) ||
+          (allowArrowsForP1 && keySmashRef.current.p2) ||
           touchHoldRef.current.smash ||
           gp.p1Smash;
         const p2Smash = isOnline
@@ -418,7 +426,7 @@ export function GameCanvasView({
 
         const p1Rotate =
           keyRotateRef.current.p1 ||
-          (singlePlayer && keyRotateRef.current.p2) ||
+          (allowArrowsForP1 && keyRotateRef.current.p2) ||
           touchHoldRef.current.rotate ||
           gp.p1Rotate;
         const p2Rotate = isOnline
@@ -426,8 +434,16 @@ export function GameCanvasView({
           : keyRotateRef.current.p2 || gp.p2Rotate;
 
         const input: InputState = {
-          p1Up: keys.has('KeyW') || touchHoldRef.current.up || gp.p1Up,
-          p1Down: keys.has('KeyS') || touchHoldRef.current.down || gp.p1Down,
+          p1Up:
+            keys.has('KeyW') ||
+            (allowArrowsForP1 && keys.has('ArrowUp')) ||
+            touchHoldRef.current.up ||
+            gp.p1Up,
+          p1Down:
+            keys.has('KeyS') ||
+            (allowArrowsForP1 && keys.has('ArrowDown')) ||
+            touchHoldRef.current.down ||
+            gp.p1Down,
           p1Smash,
           p2Up: isOnline
             ? remoteP2.up
@@ -439,18 +455,18 @@ export function GameCanvasView({
           pointerY: pointerYRef.current,
           p1Left:
             keys.has('KeyA') ||
-            (singlePlayer && keys.has('ArrowLeft')) ||
+            (allowArrowsForP1 && keys.has('ArrowLeft')) ||
             touchHoldRef.current.left ||
             gp.p1Left,
           p1Right:
             keys.has('KeyD') ||
-            (singlePlayer && keys.has('ArrowRight')) ||
+            (allowArrowsForP1 && keys.has('ArrowRight')) ||
             touchHoldRef.current.right ||
             gp.p1Right,
           p1Rotate,
           p1SoftDrop:
             keys.has('KeyS') ||
-            (singlePlayer && keys.has('ArrowDown')) ||
+            (allowArrowsForP1 && keys.has('ArrowDown')) ||
             touchHoldRef.current.down ||
             gp.p1Down,
           p1HardDrop: p1Smash,
@@ -641,6 +657,15 @@ export function GameCanvasView({
                 {onlineLatencyMs !== null ? ` · ${onlineLatencyMs} ms` : ''}
               </span>
             </span>
+          ) : hud.pacmanActive ? (
+            <span className="text-yellow-300 font-medium">
+              Pac-Man: W·A·S·D {config.mode !== 'LOCAL_2P' ? 'ou Setas ' : ''}(Coma as bolinhas)
+              {config.mode === 'LOCAL_2P' ? ' | Fantasma J2: ←/↑/↓/→ (Pegue o ⚡)' : ''}
+            </span>
+          ) : hud.pinballActive ? (
+            <span className="text-slate-100 font-medium">
+              Pinball: Rebata nos bumpers centrais e marque gols (+250 pts)!
+            </span>
           ) : hud.tetrisActive ? (
             <span className="text-purple-300 font-medium">
               Tetris: A/D Mover · W Girar · S Descer · Espaço Cair
@@ -648,7 +673,13 @@ export function GameCanvasView({
             </span>
           ) : (
             <span>
-              J1: {config.mouseControlP1 ? 'Mouse / W / S' : 'W / S'} · Espaço (Smash)
+              J1:{' '}
+              {config.mouseControlP1
+                ? 'Mouse / W·S / ↑·↓'
+                : config.mode === 'LOCAL_2P'
+                  ? 'W / S'
+                  : 'W·S ou ↑·↓'}{' '}
+              · Espaço (Smash)
             </span>
           )}
 
@@ -896,7 +927,101 @@ export function GameCanvasView({
       </div>
 
       {/* Mobile / Touch Action Pad */}
-      {hud.tetrisActive ? (
+      {hud.pacmanActive ? (
+        <div className="mt-4 grid grid-cols-4 gap-2 md:hidden">
+          <button
+            type="button"
+            onTouchStart={() => {
+              touchHoldRef.current.left = true;
+            }}
+            onTouchEnd={() => {
+              touchHoldRef.current.left = false;
+            }}
+            onTouchCancel={() => {
+              touchHoldRef.current.left = false;
+            }}
+            onMouseDown={() => {
+              touchHoldRef.current.left = true;
+            }}
+            onMouseUp={() => {
+              touchHoldRef.current.left = false;
+            }}
+            aria-label="Mover esquerda"
+            className="flex min-h-[48px] items-center justify-center rounded-lg border border-yellow-500/50 bg-slate-900 text-yellow-300 active:bg-slate-800"
+          >
+            <ChevronLeft className="h-5 w-5" />
+          </button>
+
+          <button
+            type="button"
+            onTouchStart={() => {
+              touchHoldRef.current.up = true;
+            }}
+            onTouchEnd={() => {
+              touchHoldRef.current.up = false;
+            }}
+            onTouchCancel={() => {
+              touchHoldRef.current.up = false;
+            }}
+            onMouseDown={() => {
+              touchHoldRef.current.up = true;
+            }}
+            onMouseUp={() => {
+              touchHoldRef.current.up = false;
+            }}
+            aria-label="Mover cima"
+            className="flex min-h-[48px] items-center justify-center rounded-lg border border-yellow-500/50 bg-slate-900 text-yellow-300 active:bg-slate-800"
+          >
+            <ChevronUp className="h-5 w-5" />
+          </button>
+
+          <button
+            type="button"
+            onTouchStart={() => {
+              touchHoldRef.current.down = true;
+            }}
+            onTouchEnd={() => {
+              touchHoldRef.current.down = false;
+            }}
+            onTouchCancel={() => {
+              touchHoldRef.current.down = false;
+            }}
+            onMouseDown={() => {
+              touchHoldRef.current.down = true;
+            }}
+            onMouseUp={() => {
+              touchHoldRef.current.down = false;
+            }}
+            aria-label="Mover baixo"
+            className="flex min-h-[48px] items-center justify-center rounded-lg border border-yellow-500/50 bg-slate-900 text-yellow-300 active:bg-slate-800"
+          >
+            <ChevronDown className="h-5 w-5" />
+          </button>
+
+          <button
+            type="button"
+            onTouchStart={() => {
+              touchHoldRef.current.right = true;
+            }}
+            onTouchEnd={() => {
+              touchHoldRef.current.right = false;
+            }}
+            onTouchCancel={() => {
+              touchHoldRef.current.right = false;
+            }}
+            onMouseDown={() => {
+              touchHoldRef.current.right = true;
+            }}
+            onMouseUp={() => {
+              touchHoldRef.current.right = false;
+            }}
+            aria-label="Mover direita"
+            className="flex min-h-[48px] items-center justify-center rounded-lg border border-yellow-500/50 bg-slate-900 text-yellow-300 active:bg-slate-800"
+          >
+            <ChevronRight className="h-5 w-5" />
+          </button>
+        </div>
+      ) : hud.tetrisActive ? (
         <div className="mt-4 grid grid-cols-5 gap-2 md:hidden">
           <button
             type="button"

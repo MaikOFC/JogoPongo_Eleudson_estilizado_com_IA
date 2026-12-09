@@ -137,8 +137,8 @@ class SoundFX {
   }
 
   /**
-   * Iconic classic Tetris start theme (Korobeiniki opening motif)
-   * synthesized cleanly with square lead + triangle bass.
+   * Plays a classic arcade Pinball start chime (plunger launch + sparkling
+   * bell arpeggio) followed seamlessly by the iconic Tetris start theme.
    */
   public playTetrisIntro(): void {
     const ctx = this.getContext();
@@ -147,10 +147,67 @@ class SoundFX {
     this.stopTetrisMusic();
 
     const master = ctx.createGain();
-    master.gain.setValueAtTime(Math.max(0.01, 0.13 * this.volume), ctx.currentTime);
+    master.gain.setValueAtTime(Math.max(0.01, 0.14 * this.volume), ctx.currentTime);
     master.connect(ctx.destination);
     this.musicGain = master;
 
+    const startTime = ctx.currentTime + 0.02;
+
+    // 1. Classic Pinball plunger spring launch + bumper pop
+    const plunger = ctx.createOscillator();
+    const plungerGain = ctx.createGain();
+    plunger.type = 'sawtooth';
+    plunger.frequency.setValueAtTime(150, startTime);
+    plunger.frequency.exponentialRampToValueAtTime(640, startTime + 0.095);
+    plungerGain.gain.setValueAtTime(0.001, startTime);
+    plungerGain.gain.linearRampToValueAtTime(0.55, startTime + 0.015);
+    plungerGain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.12);
+    plunger.connect(plungerGain);
+    plungerGain.connect(master);
+    plunger.start(startTime);
+    plunger.stop(startTime + 0.13);
+    this.musicNodes.push(plunger);
+
+    // 2. Classic Pinball electromechanical chime bells (E5 -> G#5 -> B5 -> E6)
+    const pinballBells: Array<[number, number, number]> = [
+      [659.25, 0.06, 0.22], // E5
+      [830.61, 0.16, 0.22], // G#5
+      [987.77, 0.26, 0.22], // B5
+      [1318.51, 0.36, 0.34], // E6
+    ];
+    for (const [freq, offset, dur] of pinballBells) {
+      const t = startTime + offset;
+      // Bell fundamental
+      const bell = ctx.createOscillator();
+      const bellGain = ctx.createGain();
+      bell.type = 'sine';
+      bell.frequency.setValueAtTime(freq, t);
+      bellGain.gain.setValueAtTime(0.001, t);
+      bellGain.gain.linearRampToValueAtTime(0.75, t + 0.008);
+      bellGain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      bell.connect(bellGain);
+      bellGain.connect(master);
+      bell.start(t);
+      bell.stop(t + dur + 0.02);
+      this.musicNodes.push(bell);
+
+      // Bright metallic shimmer overtone
+      const shimmer = ctx.createOscillator();
+      const shimmerGain = ctx.createGain();
+      shimmer.type = 'triangle';
+      shimmer.frequency.setValueAtTime(freq * 2, t);
+      shimmerGain.gain.setValueAtTime(0.001, t);
+      shimmerGain.gain.linearRampToValueAtTime(0.32, t + 0.006);
+      shimmerGain.gain.exponentialRampToValueAtTime(0.001, t + dur * 0.72);
+      shimmer.connect(shimmerGain);
+      shimmerGain.connect(master);
+      shimmer.start(t);
+      shimmer.stop(t + dur * 0.75);
+      this.musicNodes.push(shimmer);
+    }
+
+    // 3. Iconic Tetris start theme (Korobeiniki opening motif)
+    const tetrisStart = startTime + 0.58;
     const beat = 0.21; // crisp ~143 BPM eighth-note grid (quarter = 2*beat)
     const melody: Array<[number, number]> = [
       [659.25, 2], // E5
@@ -192,7 +249,7 @@ class SoundFX {
       [110.0, 2],
     ];
 
-    let cursor = ctx.currentTime + 0.03;
+    let cursor = tetrisStart;
     for (const [freq, units] of melody) {
       const dur = units * beat;
       const osc = ctx.createOscillator();
@@ -213,7 +270,7 @@ class SoundFX {
       cursor += dur;
     }
 
-    let bassCursor = ctx.currentTime + 0.03;
+    let bassCursor = tetrisStart;
     for (const [freq, units] of bass) {
       const dur = units * beat;
       const osc = ctx.createOscillator();
@@ -268,6 +325,131 @@ class SoundFX {
     notes.forEach((n, idx) => {
       setTimeout(() => this.tone(n, 0.16, 'sawtooth', 0.14, n * 0.8), idx * 80);
     });
+  }
+
+  public playPinballStart(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+
+    this.stopTetrisMusic();
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(Math.max(0.01, 0.15 * this.volume), ctx.currentTime);
+    master.connect(ctx.destination);
+    this.musicGain = master;
+
+    const t0 = ctx.currentTime + 0.02;
+    const plunger = ctx.createOscillator();
+    const pGain = ctx.createGain();
+    plunger.type = 'sawtooth';
+    plunger.frequency.setValueAtTime(140, t0);
+    plunger.frequency.exponentialRampToValueAtTime(680, t0 + 0.11);
+    pGain.gain.setValueAtTime(0.001, t0);
+    pGain.gain.linearRampToValueAtTime(0.55, t0 + 0.015);
+    pGain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.14);
+    plunger.connect(pGain);
+    pGain.connect(master);
+    plunger.start(t0);
+    plunger.stop(t0 + 0.15);
+    this.musicNodes.push(plunger);
+
+    const bells: Array<[number, number, number]> = [
+      [659.25, 0.08, 0.24],
+      [830.61, 0.18, 0.24],
+      [987.77, 0.28, 0.24],
+      [1318.51, 0.38, 0.42],
+      [1661.22, 0.50, 0.48],
+    ];
+    for (const [freq, offset, dur] of bells) {
+      const t = t0 + offset;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.75, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      osc.connect(g);
+      g.connect(master);
+      osc.start(t);
+      osc.stop(t + dur + 0.02);
+      this.musicNodes.push(osc);
+    }
+  }
+
+  public playPinballBumper(): void {
+    this.tone(880, 0.08, 'sine', 0.14, 1320);
+    this.tone(180, 0.06, 'triangle', 0.14, 90);
+  }
+
+  private chompToggle = false;
+
+  public playPacManChomp(): void {
+    this.chompToggle = !this.chompToggle;
+    if (this.chompToggle) {
+      this.tone(420, 0.055, 'triangle', 0.085, 680);
+    } else {
+      this.tone(580, 0.055, 'triangle', 0.085, 360);
+    }
+  }
+
+  public playPacManGhostBoost(): void {
+    this.tone(520, 0.1, 'sawtooth', 0.14, 1240);
+    setTimeout(() => this.tone(880, 0.14, 'square', 0.12, 1680), 65);
+  }
+
+  public playPacManCaught(): void {
+    const notes = [622, 554, 493, 415, 349, 261];
+    notes.forEach((n, idx) => {
+      setTimeout(() => this.tone(n, 0.11, 'sawtooth', 0.13, n * 0.85), idx * 70);
+    });
+  }
+
+  public playPacManIntro(): void {
+    const ctx = this.getContext();
+    if (!ctx) return;
+
+    this.stopTetrisMusic();
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(Math.max(0.01, 0.13 * this.volume), ctx.currentTime);
+    master.connect(ctx.destination);
+    this.musicGain = master;
+
+    // Classic arcade Pac-Man-inspired start arpeggio motif
+    const step = 0.095;
+    const notes: Array<[number, number]> = [
+      [493.88, 1], // B4
+      [987.77, 1], // B5
+      [739.99, 1], // F#5
+      [622.25, 1], // D#5
+      [987.77, 1], // B5
+      [739.99, 1.5], // F#5
+      [622.25, 1.5], // D#5
+      [523.25, 1], // C5
+      [1046.5, 1], // C6
+      [783.99, 1], // G5
+      [659.25, 1], // E5
+      [1046.5, 1], // C6
+      [783.99, 1.5], // G5
+      [659.25, 1.5], // E5
+    ];
+
+    let cursor = ctx.currentTime + 0.02;
+    for (const [freq, units] of notes) {
+      const dur = units * step;
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(freq, cursor);
+      env.gain.setValueAtTime(0.001, cursor);
+      env.gain.linearRampToValueAtTime(0.5, cursor + 0.01);
+      env.gain.exponentialRampToValueAtTime(0.001, cursor + dur * 0.92);
+      osc.connect(env);
+      env.connect(master);
+      osc.start(cursor);
+      osc.stop(cursor + dur);
+      this.musicNodes.push(osc);
+      cursor += dur;
+    }
   }
 }
 

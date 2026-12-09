@@ -26,7 +26,9 @@ export type PowerUpType =
   | 'SHIELD'
   | 'TURBO_BALL'
   | 'GUARDIAN_PET'
-  | 'TETRIS_DUEL';
+  | 'TETRIS_DUEL'
+  | 'PINBALL_MODE'
+  | 'PACMAN_DUEL';
 
 export type TetrominoId = 'I' | 'O' | 'T' | 'S' | 'Z' | 'J' | 'L';
 
@@ -75,6 +77,53 @@ export interface TetrisDuelState {
   winner: 1 | 2 | null;
   p1: TetrisPlayerState;
   p2: TetrisPlayerState;
+}
+
+export interface PinballBumper {
+  x: number;
+  y: number;
+  radius: number;
+  points: number;
+  color: string;
+  hitFlash: number;
+}
+
+export interface PinballModeState {
+  phase: 'ENTERING' | 'PLAYING' | 'RESULT' | 'EXITING';
+  transitionProgress: number;
+  phaseTimer: number;
+  timeRemaining: number;
+  score1: number;
+  score2: number;
+  bumpers: PinballBumper[];
+  winner: 1 | 2 | null;
+}
+
+export type MazeDirection = 'UP' | 'DOWN' | 'LEFT' | 'RIGHT' | 'NONE';
+
+export interface PacManActor {
+  x: number; // in tile coordinates (0..24)
+  y: number; // in tile coordinates (0..16)
+  dir: MazeDirection;
+  desiredDir: MazeDirection;
+  chompPhase: number;
+}
+
+export interface PacManDuelState {
+  phase: 'ENTERING' | 'PLAYING' | 'RESULT' | 'EXITING';
+  transitionProgress: number;
+  phaseTimer: number;
+  elapsed: number;
+  pellets: boolean[][]; // 17x25
+  totalPellets: number;
+  pelletsEaten: number;
+  pacman: PacManActor;
+  ghost: PacManActor;
+  ghostBoostTimer: number;
+  lightning: { col: number; row: number } | null;
+  lightningRespawnTimer: number;
+  lightningPulse: number;
+  winner: 1 | 2 | null;
 }
 
 export type Local2PInput = 'KEYBOARD' | 'GAMEPAD';
@@ -195,6 +244,10 @@ export interface WorldState {
   nextEntityId: number;
   tetris: TetrisDuelState | null;
   tetrisTriggeredCount: number;
+  pinball: PinballModeState | null;
+  pinballTriggeredCount: number;
+  pacman: PacManDuelState | null;
+  pacmanTriggeredCount: number;
 }
 
 export interface InputState {
@@ -260,6 +313,31 @@ export interface TetrisDuelSnapshot {
   p2: TetrisPlayerSnapshot;
 }
 
+export interface PinballModeSnapshot {
+  phase: PinballModeState['phase'];
+  transitionProgress: number;
+  timeRemaining: number;
+  score1: number;
+  score2: number;
+  bumpers: Array<{ x: number; y: number; radius: number; hitFlash: number; color: string }>;
+  winner: 1 | 2 | null;
+}
+
+export interface PacManDuelSnapshot {
+  phase: PacManDuelState['phase'];
+  transitionProgress: number;
+  elapsed: number;
+  pellets: boolean[][];
+  totalPellets: number;
+  pelletsEaten: number;
+  pacman: PacManActor;
+  ghost: PacManActor;
+  ghostBoostTimer: number;
+  lightning: { col: number; row: number } | null;
+  lightningPulse: number;
+  winner: 1 | 2 | null;
+}
+
 export interface WorldSnapshot {
   p1: {
     y: number;
@@ -304,6 +382,8 @@ export interface WorldSnapshot {
   shakeIntensity: number;
   winner: 1 | 2 | null;
   tetris: TetrisDuelSnapshot | null;
+  pinball: PinballModeSnapshot | null;
+  pacman: PacManDuelSnapshot | null;
 }
 
 export type OnlinePacket =

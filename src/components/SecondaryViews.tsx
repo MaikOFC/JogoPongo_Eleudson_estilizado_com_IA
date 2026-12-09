@@ -68,6 +68,18 @@ export function RulesView({ onBack }: RulesViewProps) {
           </h2>
           <div className="mt-4 space-y-3 text-sm">
             <div className="flex items-start justify-between gap-4 border-b border-slate-800/80 pb-2.5">
+              <span className="font-semibold text-slate-100">⚪ Modo Pinball</span>
+              <span className="text-right text-xs text-slate-400">
+                Orbe de bolinha branca: ativa bumpers de pinball no centro da quadra por 18s (rebatidas e gols somam pontos; vencedor ganha +2 pts).
+              </span>
+            </div>
+            <div className="flex items-start justify-between gap-4 border-b border-slate-800/80 pb-2.5">
+              <span className="font-semibold text-yellow-400">ᗧ Duelo Pac-Man</span>
+              <span className="text-right text-xs text-slate-400">
+                J1 (Pac-Man) deve comer todas as bolinhas usando W/A/S/D ou Setas (com túnel lateral). J2/CPU (Fantasma) tenta encurralá-lo e pode pegar o raio ⚡ exclusivo para ficar mais rápido (+3 pts).
+              </span>
+            </div>
+            <div className="flex items-start justify-between gap-4 border-b border-slate-800/80 pb-2.5">
               <span className="font-semibold text-purple-400">▦ Duelo de Tetris</span>
               <span className="text-right text-xs text-slate-400">
                 Transforma a quadra em uma disputa desafiadora de Tetris (A/D ou ←/→ movem, W/↑ gira, Espaço cai). Quem aguentar mais sem atingir o topo vence (+3 pts)!

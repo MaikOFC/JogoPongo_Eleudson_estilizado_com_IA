@@ -50,13 +50,13 @@ export function RulesView({ onBack }: RulesViewProps) {
             <div className="flex items-center justify-between gap-3 border-b border-slate-800/80 pb-2.5">
               <span className="font-semibold text-cyan-300">Controle Dividido (1 pad)</span>
               <span className="font-mono-tabular text-xs text-slate-300">
-                J1: Stick/LB/LT · J2: Stick/RB/RT
+                Esq (Stick/D-Pad + LB) · Dir (Stick/Y·A + RB)
               </span>
             </div>
             <div className="flex items-center justify-between gap-3">
-              <span className="font-semibold text-emerald-300">Controles Separados / Pinball</span>
+              <span className="font-semibold text-emerald-300">Controles Separados (2 pads)</span>
               <span className="font-mono-tabular text-xs text-slate-300">
-                Mouse Esq/Dir · LB+LT (Esq) / RB+RT (Dir)
+                Controle 1 → J1 · Controle 2 → J2 (A/X/LB/RB)
               </span>
             </div>
           </div>
@@ -67,12 +67,6 @@ export function RulesView({ onBack }: RulesViewProps) {
             Poderes na Quadra
           </h2>
           <div className="mt-4 space-y-3 text-sm">
-            <div className="flex items-start justify-between gap-4 border-b border-slate-800/80 pb-2.5">
-              <span className="font-semibold text-purple-400">◎ Modo Pinball</span>
-              <span className="text-right text-xs text-slate-400">
-                Transição animada com música para disputa de 1 bola: o centro é a gravidade. Use as 2 palhetas (Mouse Esq/Dir, A/D ou LB+LT / RB+RT) para jogar a bola no buraco do adversário primeiro!
-              </span>
-            </div>
             <div className="flex items-start justify-between gap-4 border-b border-slate-800/80 pb-2.5">
               <span className="font-semibold text-pink-400">P Pet Guardião</span>
               <span className="text-right text-xs text-slate-400">

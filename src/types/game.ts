@@ -25,8 +25,7 @@ export type PowerUpType =
   | 'MULTI_BALL'
   | 'SHIELD'
   | 'TURBO_BALL'
-  | 'GUARDIAN_PET'
-  | 'PINBALL_ARENA';
+  | 'GUARDIAN_PET';
 
 export type Local2PInput = 'KEYBOARD' | 'GAMEPAD';
 
@@ -128,29 +127,6 @@ export interface MatchStats {
   elapsedSeconds: number;
 }
 
-export interface PinballBumper {
-  id: number;
-  x: number;
-  y: number;
-  radius: number;
-  hitFlash: number;
-  color: string;
-}
-
-export interface PinballFlipper {
-  pivotX: number;
-  pivotY: number;
-  length: number;
-  restAngle: number;
-  activeAngle: number;
-  currentAngle: number;
-  angularVelocity: number;
-  isPressed: boolean;
-  side: 1 | 2;
-}
-
-export type PinballPhase = 'NONE' | 'ENTERING' | 'ACTIVE' | 'EXITING';
-
 export interface WorldState {
   p1: Paddle;
   p2: Paddle;
@@ -167,29 +143,15 @@ export interface WorldState {
   shakeIntensity: number;
   winner: 1 | 2 | null;
   nextEntityId: number;
-  pinballPhase: PinballPhase;
-  pinballTransition: number; // 0 to 1
-  pinballTimer: number;
-  pinballBumpers: PinballBumper[];
-  flippers: {
-    p1Left: PinballFlipper;
-    p1Right: PinballFlipper;
-    p2Left: PinballFlipper;
-    p2Right: PinballFlipper;
-  };
 }
 
 export interface InputState {
   p1Up: boolean;
   p1Down: boolean;
   p1Smash: boolean;
-  p1FlipLeft: boolean;
-  p1FlipRight: boolean;
   p2Up: boolean;
   p2Down: boolean;
   p2Smash: boolean;
-  p2FlipLeft: boolean;
-  p2FlipRight: boolean;
   pointerY: number | null;
 }
 
@@ -256,35 +218,11 @@ export interface WorldSnapshot {
   shakeTimer: number;
   shakeIntensity: number;
   winner: 1 | 2 | null;
-  pinballPhase: PinballPhase;
-  pinballTransition: number;
-  pinballTimer: number;
-  pinballBumpers: Array<{
-    id: number;
-    x: number;
-    y: number;
-    radius: number;
-    hitFlash: number;
-    color: string;
-  }>;
-  flipperAngles: {
-    p1Left: number;
-    p1Right: number;
-    p2Left: number;
-    p2Right: number;
-  };
 }
 
 export type OnlinePacket =
   | { type: 'CONFIG_SYNC'; config: Pick<GameConfig, 'pointsToWin' | 'powerUpsEnabled' | 'theme'> }
-  | {
-      type: 'GUEST_INPUT';
-      up: boolean;
-      down: boolean;
-      smash: boolean;
-      flipLeft: boolean;
-      flipRight: boolean;
-    }
+  | { type: 'GUEST_INPUT'; up: boolean; down: boolean; smash: boolean }
   | { type: 'SNAPSHOT'; snapshot: WorldSnapshot; gameState: GameState }
   | { type: 'CONTROL'; action: 'START' | 'PAUSE' | 'RESUME' | 'RESTART' | 'EXIT' }
   | { type: 'PING'; ts: number }
